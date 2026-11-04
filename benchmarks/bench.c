@@ -1,0 +1,121 @@
+/* C POSIX regex (glibc regcomp/regexec) benchmark driver.
+ * Prints: name <tab> seconds
+ * Only the common subset is benchmarked (no lookahead/backrefs:
+ * glibc ERE has no lookahead; backrefs are unreliable across inputs). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <regex.h>
+
+static double now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+typedef void (*thunk_t)(void);
+
+static void bench(const char *name, thunk_t t, int rounds) {
+    t(); /* warmup */
+    double best = 1e30;
+    for (int i = 0; i < rounds; i++) {
+        double t0 = now();
+        t();
+        double d = now() - t0;
+        if (d < best) best = d;
+    }
+    printf("%s\t%.6f\n", name, best);
+}
+
+static regex_t re_lit_anchor, re_lit_search, re_digits, re_words,
+    re_group, re_nested;
+static const char *texts[8];
+
+static void find_all(const regex_t *re, const char *text) {
+    const char *p = text;
+    regmatch_t m;
+    while (*p && regexec(re, p, 1, &m, 0) == 0) {
+        if (m.rm_eo == 0) { p++; } else { p += m.rm_eo; }
+    }
+}
+
+static void t_lit_anchor(void) { find_all(&re_lit_anchor, texts[0]); }
+static void t_lit_search(void) { find_all(&re_lit_search, texts[1]); }
+static void t_digits(void) { find_all(&re_digits, texts[2]); }
+static void t_words(void) { find_all(&re_words, texts[3]); }
+static void t_group(void) { find_all(&re_group, texts[4]); }
+static void t_nested500(void) { regexec(&re_nested, texts[5], 0, NULL, 0); }
+static void t_nested1000(void) { regexec(&re_nested, texts[6], 0, NULL, 0); }
+static void t_cat(void) { regexec(&re_nested, texts[7], 0, NULL, 0); }
+
+int main(void) {
+    const char *words[] = {"the","quick","brown","fox","jumps","over","lazy",
+                           "dog","alpha","beta","gamma","delta","epsilon","zeta"};
+    size_t cap = 1 << 20;
+    char *buf = malloc(cap);
+    size_t len = 0;
+    for (int i = 0; i < 20000; i++) {
+        len += snprintf(buf + len, cap - len, "%s%s",
+                        words[i % 14], (i % 97 == 0) ? "\n" : " ");
+    }
+    texts[0] = buf;
+
+    texts[1] = malloc(100100);
+    memset((char *)texts[1], 'x', 100000);
+    memcpy((char *)texts[1] + 50000, "needle", 6);
+
+    char *dbuf = malloc(1 << 20);
+    len = 0;
+    for (int i = 0; i < 8000; i++)
+        len += snprintf(dbuf + len, (1 << 20) - len, "%d;", i * 37);
+    texts[2] = dbuf;
+
+    char *ebuf = malloc(1 << 20);
+    len = 0;
+    for (int i = 0; i < 3000; i++)
+        len += snprintf(ebuf + len, (1 << 20) - len, "user@example.com ");
+    texts[4] = ebuf;
+    texts[3] = buf; /* reuse words text */
+
+    char *a500 = malloc(501); memset(a500, 'a', 500); a500[500] = 0;
+    char *a1000 = malloc(1001); memset(a1000, 'a', 1000); a1000[1000] = 0;
+    texts[5] = a500;
+    texts[6] = a1000;
+    char *cat = malloc(24); memset(cat, 'x', 22); cat[22] = 'z'; cat[23] = 0;
+    texts[7] = cat;
+
+    regcomp(&re_lit_anchor, "^abcdefghijklmnopqrstuvwxyz0123456789$", REG_EXTENDED | REG_NEWLINE);
+    regcomp(&re_lit_search, "needle", REG_EXTENDED);
+    regcomp(&re_digits, "[0-9]+", REG_EXTENDED);
+    regcomp(&re_words, "[a-z]+", REG_EXTENDED);
+    regcomp(&re_group, "([a-z]+)@([a-z]+\\.com)", REG_EXTENDED);
+    regcomp(&re_nested, "^(a+)+$", REG_EXTENDED);
+
+    bench("lit-anchor", t_lit_anchor, 7);
+    bench("lit-search", t_lit_search, 7);
+    bench("cls-digits", t_digits, 7);
+    bench("cls-words", t_words, 7);
+    bench("group-extract", t_group, 7);
+    bench("quant-nested-match", t_nested500, 7);
+    bench("quant-nested-big", t_nested1000, 7);
+    /* no lookahead / backref support in POSIX ERE */
+    printf("look-ahead\tN/A\n");
+    printf("backref\tN/A\n");
+    printf("backref-anchored\tN/A\n");
+    /* catastrophic case with a nested-quantifier pattern */
+    {
+        regex_t rec;
+        regcomp(&rec, "(x+x+)+y", REG_EXTENDED);
+        double best = 1e30;
+        for (int i = 0; i < 1; i++) {
+            double t0 = now();
+            regexec(&rec, texts[7], 0, NULL, 0);
+            double d = now() - t0;
+            if (d < best) best = d;
+        }
+        printf("cat-backtrack\t%.6f\n", best);
+        regfree(&rec);
+    }
+    return 0;
+}

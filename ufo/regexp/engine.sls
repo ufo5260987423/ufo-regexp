@@ -113,8 +113,27 @@
     (else node)))
 
 ;; Compile an AST to a top-level matcher (5 arguments).
+;; Returns two values: the matcher and a literal prefix string (or #f)
+;; that the search driver uses to skip non-candidate positions.
 (define (compile-ast ast ngroups names)
-  (compile-node (resolve-backrefs ast names)))
+  (let ((ast (resolve-backrefs ast names)))
+    (values (compile-node ast)
+            (literal-prefix ast))))
+
+;; Extract a required literal prefix (the run of $char nodes at the
+;; start of the pattern, ignoring leading zero-width assertions).
+;; Returns a string or #f.
+(define (literal-prefix ast)
+  (let loop ((nodes (if (eq? (car ast) '$seq) (cdr ast) (list ast)))
+             (acc '()))
+    (cond ((null? nodes)
+           (and (pair? acc) (list->string (reverse acc))))
+          ((eq? (caar nodes) '$char)
+           (loop (cdr nodes) (cons (cadar nodes) acc)))
+          ((memq (caar nodes) '($anchor $look)) ; zero-width: transparent
+           (loop (cdr nodes) acc))
+          (else
+           (and (pair? acc) (list->string (reverse acc)))))))
 
 (define (compile-node node)
   (case (car node)
@@ -164,7 +183,14 @@
        (lambda (text pos groups succ fk)
          (m text pos groups
             (lambda (pos2 groups2 fk2)
-              (succ pos2 (vector-copy-with groups2 idx (cons pos pos2)) fk2))
+              ;; mutate in place; the paired failure continuation
+              ;; restores the old value when this path is abandoned
+              (let ((old (vector-ref groups2 idx)))
+                (vector-set! groups2 idx (cons pos pos2))
+                (succ pos2 groups2
+                      (lambda ()
+                        (vector-set! groups2 idx old)
+                        (fk2)))))
             fk))))
     (($backref)
      (let ((idx (cadr node)))
@@ -198,16 +224,6 @@
                   (succ pos groups fk)))))))
     (else
      (assertion-violation 'compile-node "unknown AST node" node))))
-
-(define (vector-copy-with vec idx val)
-  (let* ((n (vector-length vec))
-         (g (make-vector n #f)))
-    (let loop ((i 0))
-      (when (< i n)
-        (vector-set! g i (vector-ref vec i))
-        (loop (+ i 1))))
-    (vector-set! g idx val)
-    g))
 
 (define (compile-seq nodes)
   (if (null? (cdr nodes))
@@ -321,21 +337,51 @@
 ;;; Search driver
 ;;; ------------------------------------------------------------------
 
-(define (make-searcher matcher ngroups)
-  (lambda (text start)
-    (regexp-backtrack-counter 0)
-    (let ((len (string-length text)))
-      (let loop ((pos (max 0 start)))
-        (if (> pos len)
-            #f
-            (let ((r (matcher text pos (make-vector ngroups #f)
-                              (lambda (pos2 groups2 fk2)
-                                (cons pos2 groups2))
-                              (lambda () #f))))
-              (cond (r
-                     ;; record group 0 (whole match)
-                     (vector-set! (cdr r) 0 (cons pos (car r)))
-                     r)
-                    (else (loop (+ pos 1))))))))))
+(define (make-searcher matcher ngroups . maybe-prefix)
+  (let ((prefix (if (null? maybe-prefix) #f (car maybe-prefix))))
+    (lambda (text start)
+      (regexp-backtrack-counter 0)
+      (let ((len (string-length text))
+            (start (max 0 start)))
+        (if (and prefix (positive? (string-length prefix)))
+            (search-with-prefix matcher ngroups text start len prefix)
+            (search-plain matcher ngroups text start len))))))
+
+(define (try-at matcher text pos ngroups)
+  (let ((r (matcher text pos (make-vector ngroups #f)
+                    (lambda (pos2 groups2 fk2)
+                      (cons pos2 groups2))
+                    (lambda () #f))))
+    (cond (r
+           ;; record group 0 (whole match)
+           (vector-set! (cdr r) 0 (cons pos (car r)))
+           r)
+          (else #f))))
+
+(define (search-plain matcher ngroups text start len)
+  (let loop ((pos start))
+    (if (> pos len)
+        #f
+        (let ((r (try-at matcher text pos ngroups)))
+          (or r (loop (+ pos 1)))))))
+
+(define (prefix-match? text pos prefix plen)
+  (let loop ((i 1))
+    (or (>= i plen)
+        (and (char=? (string-ref text (+ pos i)) (string-ref prefix i))
+             (loop (+ i 1))))))
+
+(define (search-with-prefix matcher ngroups text start len prefix)
+  (let ((plen (string-length prefix))
+        (c0 (string-ref prefix 0)))
+    (let scan ((q start))
+      (cond ((>= q len) #f)
+            ((char=? (string-ref text q) c0)
+             (if (and (<= (+ q plen) len)
+                      (prefix-match? text q prefix plen))
+                 (let ((r (try-at matcher text q ngroups)))
+                   (or r (scan (+ q 1))))
+                 (scan (+ q 1))))
+            (else (scan (+ q 1)))))))
 
 )

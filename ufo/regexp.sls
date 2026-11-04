@@ -36,14 +36,14 @@
     ((regexp-obj? pattern) pattern)
     ((string? pattern)
      (let-values (((ast ngroups names) (parse-string pattern)))
-       (make-regexp-obj pattern ngroups names
-                        (make-searcher (compile-ast ast ngroups names)
-                                       ngroups))))
+       (let-values (((matcher prefix) (compile-ast ast ngroups names)))
+         (make-regexp-obj pattern ngroups names
+                          (make-searcher matcher ngroups prefix)))))
     ((or (symbol? pattern) (char? pattern) (pair? pattern))
      (let-values (((ast ngroups names) (sre->ast pattern)))
-       (make-regexp-obj pattern ngroups names
-                        (make-searcher (compile-ast ast ngroups names)
-                                       ngroups))))
+       (let-values (((matcher prefix) (compile-ast ast ngroups names)))
+         (make-regexp-obj pattern ngroups names
+                          (make-searcher matcher ngroups prefix)))))
     (else
      (assertion-violation 'regexp "not a regexp pattern" pattern))))
 
