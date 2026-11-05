@@ -103,8 +103,22 @@
          (prefix (literal-prefix ast))
          (class-count 0)
          (class-env '())
+         (gpos-count 0)
+         (look-fail-count 0)
          (tick (if (catastrophe-free? ast) '#f tick-action))
          (accept accept-action))
+
+    ;; unique names for generated binders (avoid shadowing between
+    ;; nested groups / lookaheads in the baked-k protocol)
+    (define (new-gpos!)
+      (let ((n gpos-count))
+        (set! gpos-count (+ n 1))
+        (string->symbol (string-append "gpos-" (number->string n)))))
+
+    (define (new-look-fail!)
+      (let ((n look-fail-count))
+        (set! look-fail-count (+ n 1))
+        (string->symbol (string-append "look-fail-" (number->string n)))))
 
     ;; -- character-class predicates (256-bitmap + range fallback) ----
     (define (class-pred cs)
@@ -179,7 +193,7 @@
     (($class) (cadr node))
     (($any) cs:dot)
     (($group) (first-set (cadr node)))
-    (($rep) (if (> (caddr node) 0) (first-set (cadr node)) '()))
+    (($rep) (first-set (cadr node)))
     (($seq)
      (let loop ((nodes (cdr node)) (acc '()))
        (cond ((null? nodes) acc)
@@ -347,15 +361,18 @@
         (($group)
          ;; C1-full: frame-slot capture -- write two fixnums into the
          ;; shared `slots` vector and mark participation in `groups`;
-         ;; no pair allocation; restore on backtrack rewrites the slots
+         ;; no pair allocation; restore on backtrack rewrites the
+         ;; slots.  NB: `gp` is a fresh name per group so nested
+         ;; groups do not shadow the outer capture start.
          (let* ((idx (caddr node))
                 (s0 (+ idx idx))
                 (s1 (+ idx idx 1))
+                (gp (new-gpos!))
                 (m (emit-node (cadr node)
                               `(lambda (pos2 groups2 fk2)
                                  (let ((old-s (vector-ref slots ,s0))
                                        (old-e (vector-ref slots ,s1)))
-                                   (vector-set! slots ,s0 gpos)
+                                   (vector-set! slots ,s0 ,gp)
                                    (vector-set! slots ,s1 pos2)
                                    (vector-set! groups2 ,idx #t)
                                    (,k pos2 groups2
@@ -364,21 +381,27 @@
                                          (vector-set! slots ,s1 old-e)
                                          (vector-set! groups2 ,idx #f)
                                          (fk2))))))))
-           `(lambda (gpos groups fk)
-              (,m gpos groups fk))))
+           `(lambda (,gp groups fk)
+              (,m ,gp groups fk))))
         (($look)
+         ;; NB: the look's own failure continuation is bound to a
+         ;; unique local name -- inside the body's success continuation
+         ;; the free name `fk` would bind to the body matcher's failure
+         ;; continuation (the baked-k protocol), not the look's
          (let* ((positive? (caddr node))
+                (fail-name (new-look-fail!))
                 (mb (emit-node (cadr node)
                                `(lambda (pos2 groups2 fk2)
                                   (if ,positive?
                                       (,k pos groups2 fk2)
-                                      (fk))))))
+                                      (,fail-name))))))
            `(lambda (pos groups fk)
-              (,mb pos groups
-                   (lambda ()
-                     (if ,positive?
-                         (fk)
-                         (,k pos groups fk)))))))
+              (let ((,fail-name fk))
+                (,mb pos groups
+                     (lambda ()
+                       (if ,positive?
+                           (,fail-name)
+                           (,k pos groups ,fail-name))))))))
         (else (assertion-violation 'emit-node "unknown AST node" node))))
 
     ;; -- repetition ---------------------------------------------------
@@ -460,7 +483,7 @@
         (if greedy
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q pend))
+                 (let try ((q ,(if max `(min pend (+ pos ,max)) 'pend)))
                    (if (< q (+ pos ,min))
                        (fk)
                        (begin ,tick
@@ -489,7 +512,7 @@
         (if greedy
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q pend))
+                 (let try ((q ,(if max `(min pend (+ pos ,(* max n))) 'pend)))
                    (if (< q (+ pos ,unit-min))
                        (fk)
                        (,k q groups (lambda () (try (- q ,n))))))))
