@@ -59,6 +59,23 @@
 (define (has-named-groups? names) (pair? names))
 
 
+;; B4: conservative static check -- when every unbounded repetition
+;; scans a single char/class (compiled to a linear scan loop) and no
+;; other unbounded repetition exists, the match cannot backtrack
+;; exponentially, so the step counter is omitted entirely.
+(define (catastrophe-free? node)
+  (case (car node)
+    (($epsilon $char $any $class $anchor $backref) #t)
+    (($seq $alt) (for-all catastrophe-free? (cdr node)))
+    (($group) (catastrophe-free? (cadr node)))
+    (($look) (catastrophe-free? (cadr node)))
+    (($rep)
+     (let ((max (cadddr node)))
+       (and (catastrophe-free? (cadr node))
+            (or max
+                (memq (caadr node) '($char $class))))))
+    (else #f)))
+
 (define tick-action
   '(begin
      (set! steps (+ steps 1))
@@ -81,7 +98,7 @@
          (prefix (literal-prefix ast))
          (class-count 0)
          (class-env '())
-         (tick tick-action)
+         (tick (if (catastrophe-free? ast) '#f tick-action))
          (accept accept-action))
 
     ;; -- character-class predicates (256-bitmap + range fallback) ----
@@ -133,6 +150,92 @@
                     (eq? (and b #t) (and a #t)))))
         (else (assertion-violation 'cgen "unknown anchor" kind))))
 
+;; ------------------------------------------------------------------
+;; B3: alternation first-character dispatch
+;; ------------------------------------------------------------------
+
+;; can this node match the empty string?
+(define (nullable? node)
+  (case (car node)
+    (($epsilon $anchor $look) #t)
+    (($char $any $class $backref) #f)
+    (($seq) (for-all nullable? (cdr node)))
+    (($alt) (exists nullable? (cdr node)))
+    (($rep) (= (caddr node) 0))
+    (($group) (nullable? (cadr node)))
+    (else #f)))
+
+;; set of chars that can begin a match of NODE, or #f when unknown.
+;; the empty set means NODE can only match empty.
+(define (first-set node)
+  (case (car node)
+    (($epsilon $anchor $look $backref) '())
+    (($char) (charset-of-char (cadr node)))
+    (($class) (cadr node))
+    (($any) cs:dot)
+    (($group) (first-set (cadr node)))
+    (($rep) (if (> (caddr node) 0) (first-set (cadr node)) '()))
+    (($seq)
+     (let loop ((nodes (cdr node)) (acc '()))
+       (cond ((null? nodes) acc)
+             ((nullable? (car nodes))
+              (let ((fs (first-set (car nodes))))
+                (if fs (loop (cdr nodes) (charset-union2 acc fs)) #f)))
+             (else
+              (let ((fs (first-set (car nodes))))
+                (and fs (charset-union2 acc fs)))))))
+    (($alt)
+     (let loop ((nodes (cdr node)) (acc '()))
+       (cond ((null? nodes) acc)
+             (else (let ((fs (first-set (car nodes))))
+                     (and fs (loop (cdr nodes) (charset-union2 acc fs))))))))))
+
+(define (charset-union2 a b)
+  (charset-normalize (append a b)))
+
+(define (ranges-overlap? a b)
+  (and (char<=? (car a) (cdr b))
+       (char<=? (car b) (cdr a))))
+
+(define (charsets-disjoint? a b)
+  (not (exists (lambda (ra)
+                 (exists (lambda (rb) (ranges-overlap? ra rb)) b))
+               a)))
+
+(define (charsets-pairwise-disjoint? sets)
+  (let loop ((sets sets))
+    (or (null? sets)
+        (and (for-all (lambda (s) (charsets-disjoint? (car sets) s)) (cdr sets))
+             (loop (cdr sets))))))
+
+;; compile an alternation: when every branch has a known, non-empty,
+;; pairwise-disjoint first-character set and no branch matches empty,
+;; dispatch on the first character; otherwise try branches in order.
+(define (emit-alt nodes k)
+  (let ((fss (map first-set nodes)))
+    (if (and (for-all values fss)
+             (not (exists nullable? nodes))
+             (for-all pair? fss)
+             (charsets-pairwise-disjoint? fss))
+        (let ((branches (map (lambda (n) (emit-node n k)) nodes)))
+          `(lambda (pos groups fk)
+             (if (>= pos len)
+                 (fk)
+                 (let ((c (string-ref text pos)))
+                   (cond
+                     ,@(map (lambda (fs br)
+                              `((,(class-pred fs) c)
+                                (,br pos groups fk)))
+                            fss branches)
+                     (else (fk)))))))
+        (let loop ((ns nodes))
+          (if (null? (cdr ns))
+              (emit-node (car ns) k)
+              (let ((ma (emit-node (car ns) k))
+                    (rest (loop (cdr ns))))
+                `(lambda (pos groups fk)
+                   (,ma pos groups (lambda () (,rest pos groups fk))))))))))
+
     ;; -- node emission ------------------------------------------------
     ;; (emit-node node k) -> matcher datum with baked success cont k
     (define (emit-node node k)
@@ -177,12 +280,7 @@
         (($seq)
          (fold-right (lambda (n kk) (emit-node n kk)) k (cdr node)))
         (($alt)
-         (let ((ma (emit-node (cadr node) k))
-               (rest (if (null? (cdddr node))
-                         (emit-node (caddr node) k)
-                         (emit-node (cons '$alt (cddr node)) k))))
-           `(lambda (pos groups fk)
-              (,ma pos groups (lambda () (,rest pos groups fk))))))
+         (emit-alt (cdr node) k))
         (($rep) (emit-rep node k))
         (($group)
          ;; NB: the group start is bound to the unique name `gpos` so

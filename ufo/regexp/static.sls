@@ -15,6 +15,7 @@
     ;; compile-time macros
     rx-match rx-match? rx-fold
     rx-replace rx-replace-all rx-split
+    define-rx
     ;; everything from (ufo regexp), re-exported
     regexp regexp? regexp-match regexp-match?
     regexp-match-start regexp-match-end regexp-match-submatch
@@ -156,5 +157,21 @@
                      (t #'text))
          #'(let ((ff f)) (ff t))))
       ((_ pat text) #'(regexp-split pat text)))))
+
+;; (define-rx name "pattern") compiles the pattern once at expansion
+;; time and binds NAME to the generated searcher procedure
+;;   name : (text start) -> (cons end groups) | #f
+(define-syntax define-rx
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ name pat)
+       (rx-literal? (strip-quote (syntax->datum #'pat)))
+       (call-with-values
+           (lambda () (gen-searcher (strip-quote (syntax->datum #'pat))))
+         (lambda (searcher names)
+           (with-syntax ((n #'name)
+                         (m (datum->syntax #'define-rx searcher)))
+             #'(define n m)))))
+      ((_ name pat) #'(define name (regexp pat))))))
 
 )
