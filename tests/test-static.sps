@@ -136,6 +136,34 @@
     (parameterize ((regexp-backtrack-limit 100))
       (rx-match? "(a+)+$" (make-string 30 #\a)))))
 
+;; replace / replace-all / split equivalence (macro vs runtime)
+(define replace-cases
+  '(("b+" "abbbc" "X")
+    ("(\\w+)@(\\w+)" "a@b c@d" "\\2.\\1")
+    ("a" "aba" "[\\0]")
+    ("" "ab" "|")
+    ("(?<x>foo)(?<y>bar)" "foobar" "\\k<y>\\k<x>")
+    ("(a)(b)" "ab" "\\2\\1")
+    ("z" "abc" "Q")
+    ("\\d+" "a1b22" "#")))
+
+(for-each
+ (lambda (c)
+   (let ((pat (list-ref c 0))
+         (text (list-ref c 1))
+         (subst (list-ref c 2)))
+     (test-equal "replace macro == runtime"
+       (regexp-replace pat text subst)
+       (rx-replace pat text subst))
+     (test-equal "replace-all macro == runtime"
+       (regexp-replace-all pat text subst)
+       (rx-replace-all pat text subst))))
+ replace-cases)
+
+(test-equal "split macro 1" (regexp-split "," "a,b,,c") (rx-split "," "a,b,,c"))
+(test-equal "split macro 2" (regexp-split "\\s+" " a  b ") (rx-split "\\s+" " a  b "))
+(test-equal "split macro 3" (regexp-split "z" "abc") (rx-split "z" "abc"))
+
 ;; variable patterns fall back to the runtime engine and agree
 (let ((pat "(a+)(b*)")
       (text "xxaaabby"))

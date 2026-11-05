@@ -1,0 +1,11 @@
+{
+    "files.associations": {
+        "*.ss": "scheme",
+        "*.sps": "scheme",
+        "*.scm": "scheme",
+        "*.sch": "scheme",
+        "*.sls": "scheme",
+        "*.sld": "scheme",
+        "*.sc": "scheme"
+    }
+}

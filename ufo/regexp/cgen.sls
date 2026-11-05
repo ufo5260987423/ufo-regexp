@@ -25,6 +25,9 @@
           literal-pattern?
           strip-quote
           gen-searcher
+          gen-replace
+          gen-replace-all
+          gen-split
           gen-match-expansion
           gen-fold-expansion
           rx-literal?
@@ -35,85 +38,26 @@
           (ufo regexp parse)
           (ufo regexp sre))
 
-;; -- expansion-time helpers for the static macros ------------------
-
 (define (parse-literal-pattern datum)
   (cond ((string? datum) (parse-string datum))
         ((or (symbol? datum) (char? datum) (pair? datum)) (sre->ast datum))
         (else #f)))
 
-(define (literal-pattern? datum)
-  (or (string? datum) (symbol? datum) (char? datum) (pair? datum)))
+(define (names->datum names-alist)
+  (if (null? names-alist)
+      '(list)
+      (cons 'list
+            (map (lambda (p)
+                   (list 'cons
+                         (list 'string->symbol (symbol->string (car p)))
+                         (cdr p)))
+                 names-alist))))
 
-;; unwrap one layer of (quote x)
-(define (strip-quote datum)
-  (if (and (pair? datum) (eq? (car datum) 'quote) (pair? (cdr datum)))
-      (cadr datum)
-      datum))
-
-;; parse a literal pattern and return the generated searcher datum,
-;; or #f when the pattern uses features codegen does not support
-(define (gen-searcher pat-datum)
-  (call-with-values
-      (lambda () (parse-literal-pattern pat-datum))
-    (lambda (ast ngroups names-alist)
-      (if (has-named-groups? names-alist)
-          #f
-          (cgen-make-searcher ast ngroups names-alist)))))
-
-;; Build the expansion of (rx-match pat text [start]) as a datum.
-(define (gen-match-expansion pat-datum text-datum start-datum)
-  (call-with-values
-      (lambda () (parse-literal-pattern pat-datum))
-    (lambda (ast ngroups names-alist)
-      (if (has-named-groups? names-alist)
-          #f
-          (list 'let (list (list 'mm (cgen-make-searcher ast ngroups names-alist)))
-            (list 'let (list (list 'r (list 'mm text-datum start-datum)))
-                  (list 'and 'r
-                        (list 'let (list (list 'groups '(cdr r)))
-                              (list 'make-match-obj
-                                    text-datum
-                                    '(car (vector-ref groups 0))
-                                    '(car r)
-                                    'groups
-                                    (list 'quote names-alist))))))))))
-
-;; Build the expansion of (rx-fold pat kons knil text) as a datum.
-(define (gen-fold-expansion pat-datum kons-datum knil-datum text-datum)
-  (call-with-values
-      (lambda () (parse-literal-pattern pat-datum))
-    (lambda (ast ngroups names-alist)
-      (if (has-named-groups? names-alist)
-          #f
-          `(let ((mm ,(cgen-make-searcher ast ngroups names-alist)))
-         (let loop ((from 0) (acc ,knil-datum))
-           (let ((r (mm ,text-datum from)))
-             (if (not r)
-                 acc
-                 (let* ((groups (cdr r))
-                        (start (car (vector-ref groups 0)))
-                        (end (car r)))
-                   (loop (if (= start end) (+ end 1) end)
-                         (,kons-datum (make-match-obj ,text-datum start end
-                                                      groups ',names-alist)
-                                      acc)))))))))))
-
-;; Build a datum that evaluates to the names alist without using
-;; the quote special form (avoids phase issues in generated code).
-;; macro-side predicate: is this datum a compile-time-compilable pattern?
 (define (rx-literal? datum)
   (or (string? datum) (char? datum) (pair? datum)))
 
-;; named groups are not supported by the code generator yet: the
-;; macros fall back to the runtime engine for those patterns
 (define (has-named-groups? names) (pair? names))
 
-;; Datum protocol: matchers and success continuations are all
-;;   (lambda (pos groups fk) ...)
-;; i.e. CPS with the success continuation baked in (same semantics as
-;; the runtime engine in engine.sls, minus the threading of `text`,
-;; which is closed over).
 
 (define tick-action
   '(begin
@@ -241,17 +185,20 @@
               (,ma pos groups (lambda () (,rest pos groups fk))))))
         (($rep) (emit-rep node k))
         (($group)
+         ;; NB: the group start is bound to the unique name `gpos` so
+         ;; the capture continuation is not shadowed by the `pos`
+         ;; parameters of matchers inside the group body
          (let* ((idx (caddr node))
                 (m (emit-node (cadr node)
                               `(lambda (pos2 groups2 fk2)
                                  (let ((old (vector-ref groups2 ,idx)))
-                                   (vector-set! groups2 ,idx (cons pos pos2))
+                                   (vector-set! groups2 ,idx (cons gpos pos2))
                                    (,k pos2 groups2
                                        (lambda ()
                                          (vector-set! groups2 ,idx old)
                                          (fk2))))))))
-           `(lambda (pos groups fk)
-              (,m pos groups fk))))
+           `(lambda (gpos groups fk)
+              (,m gpos groups fk))))
         (($look)
          (let* ((positive? (caddr node))
                 (mb (emit-node (cadr node)
@@ -392,4 +339,217 @@
              ,search)))))
 
 )
+;; ------------------------------------------------------------------
+;; A2: replace / split code generation
+;; ------------------------------------------------------------------
+
+;; parse a replacement template at expansion time; returns a datum
+;; expression (with `text` and `groups` in scope) producing the
+;; substitution string.  Mirrors the runtime template syntax:
+;; backslash-backslash, backslash-digit, backslash-k<name>
+(define (template->datum tmpl names-alist)
+  (let ((n (string-length tmpl))
+        (parts '()))
+    (let loop ((i 0) (lit '()))
+      (define (flush-lit!)
+        (unless (null? lit)
+          (set! parts (cons (list->string (reverse lit)) parts))))
+      (cond
+        ((>= i n)
+         (flush-lit!)
+         (if (null? parts) '"" (cons 'string-append (reverse parts))))
+        ((char=? (string-ref tmpl i) (integer->char 92))
+         (cond
+           ((>= (+ i 1) n)
+            (loop (+ i 1) (cons (integer->char 92) lit)))
+           ((char=? (string-ref tmpl (+ i 1)) (integer->char 92))
+            (flush-lit!)
+            (set! parts (cons (string (integer->char 92)) parts))
+            (loop (+ i 2) '()))
+           ((char=? (string-ref tmpl (+ i 1)) #\k)
+            (let scan ((j (+ i 3)) (chars '()))
+              (cond ((>= j n)
+                     (raise-regexp-parse-error "bad \\k<name> in template" tmpl))
+                    ((char=? (string-ref tmpl j) #\>)
+                     (let* ((name (string->symbol (list->string (reverse chars))))
+                            (idx (cond ((assq name names-alist) => cdr)
+                                       (else (raise-regexp-parse-error
+                                              "unknown group in template" name)))))
+                       (flush-lit!)
+                       (set! parts
+                             (cons `(let ((g (vector-ref groups ,idx)))
+                                      (if g
+                                          (substring text (car g) (cdr g))
+                                          (assertion-violation
+                                           'rx-replace "group did not participate" ,idx)))
+                                   parts))
+                       (loop (+ j 1) '())))
+                    (else (scan (+ j 1) (cons (string-ref tmpl j) chars))))))
+           ((char-numeric? (string-ref tmpl (+ i 1)))
+            (let ((idx (- (char->integer (string-ref tmpl (+ i 1))) 48)))
+              (flush-lit!)
+              (set! parts
+                    (cons `(let ((g (vector-ref groups ,idx)))
+                             (if g
+                                 (substring text (car g) (cdr g))
+                                 (assertion-violation
+                                  'rx-replace "group did not participate" ,idx)))
+                          parts))
+              (loop (+ i 2) '())))
+           (else
+            (loop (+ i 1) (cons (string-ref tmpl i) lit)))))
+        (else
+         (loop (+ i 1) (cons (string-ref tmpl i) lit)))))))
+
+;; (lambda (text) ...) replacing the FIRST match with the template
+(define (gen-replace pat-datum template)
+  (call-with-values
+      (lambda () (parse-literal-pattern pat-datum))
+    (lambda (ast ngroups names-alist)
+      (let ((searcher (cgen-make-searcher ast ngroups names-alist))
+            (subst (template->datum template names-alist)))
+        `(lambda (text)
+           (let ((mm ,searcher))
+             (let ((r (mm text 0)))
+               (if (not r)
+                   text
+                   (let* ((groups (cdr r))
+                          (ms (car (vector-ref groups 0)))
+                          (me (car r))
+                          (subst (begin ,subst)))
+                     (string-append
+                      (substring text 0 ms)
+                      subst
+                      (substring text me (string-length text))))))))))))
+
+;; (lambda (text) ...) replacing ALL matches with the template
+(define (gen-replace-all pat-datum template)
+  (call-with-values
+      (lambda () (parse-literal-pattern pat-datum))
+    (lambda (ast ngroups names-alist)
+      (let ((searcher (cgen-make-searcher ast ngroups names-alist))
+            (subst (template->datum template names-alist)))
+        `(lambda (text)
+           (let ((mm ,searcher)
+                 (tlen (string-length text)))
+             (let loop ((fstart 0) (from 0) (parts '()))
+               (let ((r (mm text from)))
+                 (if (not r)
+                     (apply string-append
+                            (reverse (cons (substring text fstart tlen) parts)))
+                     (let* ((groups (cdr r))
+                            (ms (car (vector-ref groups 0)))
+                            (me (car r))
+                            (subst (begin ,subst)))
+                       (if (= ms me)
+                           (if (< ms tlen)
+                               (loop (+ ms 1) (+ ms 1)
+                                     (cons subst
+                                           (cons (substring text fstart (+ ms 1))
+                                                 parts)))
+                               (apply string-append
+                                      (reverse (cons subst
+                                                     (cons (substring text fstart ms)
+                                                           parts)))))
+                           (loop me me
+                                 (cons subst
+                                       (cons (substring text fstart ms)
+                                             parts))))))))))))))
+
+;; (lambda (text) ...) splitting on matches (zero-length ignored)
+(define (gen-split pat-datum)
+  (call-with-values
+      (lambda () (parse-literal-pattern pat-datum))
+    (lambda (ast ngroups names-alist)
+      (let ((searcher (cgen-make-searcher ast ngroups names-alist)))
+        `(lambda (text)
+           (let ((mm ,searcher)
+                 (tlen (string-length text)))
+             (let loop ((fstart 0) (from 0) (acc '()))
+               (let ((r (mm text from)))
+                 (cond
+                   ((not r)
+                    (reverse (cons (substring text fstart tlen) acc)))
+                   ((= (car (vector-ref (cdr r) 0)) (car r))
+                    (loop fstart (+ (car r) 1) acc))
+                   (else
+                    (let ((ms (car (vector-ref (cdr r) 0)))
+                          (me (car r)))
+                      (loop me me
+(cons (substring text fstart ms) acc)))))))))))))
+
+;; -- expansion-time helpers for the static macros ------------------
+
+
+(define (literal-pattern? datum)
+  (or (string? datum) (symbol? datum) (char? datum) (pair? datum)))
+
+;; unwrap one layer of (quote x)
+(define (strip-quote datum)
+  (if (and (pair? datum) (eq? (car datum) 'quote) (pair? (cdr datum)))
+      (cadr datum)
+      datum))
+
+;; parse a literal pattern and return the generated searcher datum,
+;; or #f when the pattern uses features codegen does not support
+;; build a datum that evaluates to the names alist without quote
+
+(define (gen-searcher pat-datum)
+  (call-with-values
+      (lambda () (parse-literal-pattern pat-datum))
+    (lambda (ast ngroups names-alist)
+      (values (cgen-make-searcher ast ngroups names-alist)
+              (names->datum names-alist)))))
+
+;; Build the expansion of (rx-match pat text [start]) as a datum.
+(define (gen-match-expansion pat-datum text-datum start-datum)
+  (call-with-values
+      (lambda () (parse-literal-pattern pat-datum))
+    (lambda (ast ngroups names-alist)
+      (if (has-named-groups? names-alist)
+          #f
+          (list 'let (list (list 'mm (cgen-make-searcher ast ngroups names-alist)))
+            (list 'let (list (list 'r (list 'mm text-datum start-datum)))
+                  (list 'and 'r
+                        (list 'let (list (list 'groups '(cdr r)))
+                              (list 'make-match-obj
+                                    text-datum
+                                    '(car (vector-ref groups 0))
+                                    '(car r)
+                                    'groups
+                                    (list 'quote names-alist))))))))))
+
+;; Build the expansion of (rx-fold pat kons knil text) as a datum.
+(define (gen-fold-expansion pat-datum kons-datum knil-datum text-datum)
+  (call-with-values
+      (lambda () (parse-literal-pattern pat-datum))
+    (lambda (ast ngroups names-alist)
+      (if (has-named-groups? names-alist)
+          #f
+          `(let ((mm ,(cgen-make-searcher ast ngroups names-alist)))
+         (let loop ((from 0) (acc ,knil-datum))
+           (let ((r (mm ,text-datum from)))
+             (if (not r)
+                 acc
+                 (let* ((groups (cdr r))
+                        (start (car (vector-ref groups 0)))
+                        (end (car r)))
+                   (loop (if (= start end) (+ end 1) end)
+                         (,kons-datum (make-match-obj ,text-datum start end
+                                                      groups ',names-alist)
+                                      acc)))))))))))
+
+;; Build a datum that evaluates to the names alist without using
+;; the quote special form (avoids phase issues in generated code).
+;; macro-side predicate: is this datum a compile-time-compilable pattern?
+
+;; named groups are not supported by the code generator yet: the
+;; macros fall back to the runtime engine for those patterns
+
+;; Datum protocol: matchers and success continuations are all
+;;   (lambda (pos groups fk) ...)
+;; i.e. CPS with the success continuation baked in (same semantics as
+;; the runtime engine in engine.sls, minus the threading of `text`,
+;; which is closed over).
+
 )
