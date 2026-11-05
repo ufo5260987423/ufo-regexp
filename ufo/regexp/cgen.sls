@@ -25,6 +25,10 @@
           literal-pattern?
           strip-quote
           gen-searcher
+          cgen-make-anchored
+          lexer-rule-matcher
+          lexer-rule-thunk
+          rx-template->sre
           gen-replace
           gen-replace-all
           gen-split
@@ -93,8 +97,9 @@
      (vector-set! groups 0 (cons (vector-ref groups 0) pos))
      pos))
 
-(define (cgen-make-searcher ast ngroups names)
-  (let* ((ast (resolve-backrefs ast names))
+(define (cgen-make-searcher ast ngroups names . maybe-anchored)
+  (let* ((anchored? (and (pair? maybe-anchored) (car maybe-anchored)))
+         (ast (resolve-backrefs ast names))
          (prefix (literal-prefix ast))
          (class-count 0)
          (class-env '())
@@ -547,6 +552,8 @@
                        (and end (cons end groups))))))
            (search
             (cond
+              (anchored?
+               `(try (max 0 start0)))
               ((and prefix (positive? (string-length prefix)))
                (let ((plen (string-length prefix))
                      (c0 (string-ref prefix 0)))
@@ -655,7 +662,7 @@
 ;; (lambda (text) ...) replacing the FIRST match with the template
 (define (gen-replace pat-datum template)
   (call-with-values
-      (lambda () (parse-literal-pattern pat-datum))
+      (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
       (let ((searcher (cgen-make-searcher ast ngroups names-alist))
             (subst (template->datum template names-alist)))
@@ -676,7 +683,7 @@
 ;; (lambda (text) ...) replacing ALL matches with the template
 (define (gen-replace-all pat-datum template)
   (call-with-values
-      (lambda () (parse-literal-pattern pat-datum))
+      (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
       (let ((searcher (cgen-make-searcher ast ngroups names-alist))
             (subst (template->datum template names-alist)))
@@ -710,7 +717,7 @@
 ;; (lambda (text) ...) splitting on matches (zero-length ignored)
 (define (gen-split pat-datum)
   (call-with-values
-      (lambda () (parse-literal-pattern pat-datum))
+      (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
       (let ((searcher (cgen-make-searcher ast ngroups names-alist)))
         `(lambda (text)
@@ -745,9 +752,79 @@
 ;; or #f when the pattern uses features codegen does not support
 ;; build a datum that evaluates to the names alist without quote
 
+;; anchored variant: match must start exactly at the given position
+(define (cgen-make-anchored ast ngroups names)
+  (cgen-make-searcher ast ngroups names #t))
+
+
+;; ------------------------------------------------------------------
+;; C2: lexer support
+;; ------------------------------------------------------------------
+
+;; build one lexer rule's matcher datum: (text pos) -> (cons end groups) | #f
+(define (lexer-rule-matcher pat)
+  (call-with-values
+      (lambda () (parse-string pat))
+    (lambda (ast ngroups names-alist)
+      (cgen-make-anchored ast ngroups names-alist))))
+
+;; datum for one rule thunk: (text pos) -> (token-spec | #f)
+;; token-spec = (cons action (cons lexeme end)); action may be the
+;; symbol %skip to request skipping
+(define (lexer-rule-thunk pat action-datum skip?)
+  (let ((m (lexer-rule-matcher pat)))
+    `(lambda (text pos)
+       (let ((r (,m text pos)))
+         (and r
+              (let ((lexeme (substring text pos (car r))))
+                (cons ,(if skip? ''%skip action-datum)
+                      (cons lexeme (car r)))))))))
+
+
+;; ------------------------------------------------------------------
+;; D: quasiquote template expansion for the rx macro
+;; ------------------------------------------------------------------
+
+;; walk a quasiquote-template datum; (unquote d) -> d, splice lists
+;; via (unquote-splicing d); nested quasiquote increments level.
+(define (qq-walk tmpl level)
+  (cond ((pair? tmpl)
+         (cond ((and (eq? (car tmpl) 'unquote) (= level 0) (pair? (cdr tmpl)))
+                (strip-quote (cadr tmpl)))
+               ((and (eq? (car tmpl) 'quasiquote) (pair? (cdr tmpl)))
+                (list 'quasiquote (qq-walk (cadr tmpl) (+ level 1))))
+               ((and (eq? (car tmpl) 'unquote-splicing) (= level 0) (pair? (cdr tmpl)))
+                (error 'rx "unquote-splicing not in list context" tmpl))
+               (else
+                (let loop ((items tmpl) (acc '()))
+                  (cond ((null? items) (reverse acc))
+                        ((and (pair? items)
+                              (pair? (car items))
+                              (eq? (caar items) 'unquote-splicing)
+                              (= level 0))
+                         (append (reverse acc)
+                                 (strip-quote (cadr (car items)))
+                                 (loop (cdr items) '())))
+                        (else
+                         (loop (cdr items) (cons (qq-walk (car items) level) acc))))))))
+        (else tmpl)))
+
+(define (rx-template->sre stx)
+  (syntax-case stx (quasiquote)
+    ((_ (quasiquote tmpl))
+     (qq-walk (syntax->datum #'tmpl) 0))
+    ((_ datum)
+     (strip-quote (syntax->datum #'datum)))))
+
+;; resolve (rx `tmpl) forms inside a pattern position before parsing
+(define (normalize-pattern-datum d)
+  (if (and (pair? d) (eq? (car d) 'rx) (pair? (cdr d)))
+      (rx-template->sre (list 'dummy (cadr d)))
+      d))
+
 (define (gen-searcher pat-datum)
   (call-with-values
-      (lambda () (parse-literal-pattern pat-datum))
+      (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
       (values (cgen-make-searcher ast ngroups names-alist)
               (names->datum names-alist)))))

@@ -16,6 +16,7 @@
     rx-match rx-match? rx-fold
     rx-replace rx-replace-all rx-split
     define-rx
+    rx
     ;; everything from (ufo regexp), re-exported
     regexp regexp? regexp-match regexp-match?
     regexp-match-start regexp-match-end regexp-match-submatch
@@ -173,5 +174,14 @@
                          (m (datum->syntax #'define-rx searcher)))
              #'(define n m)))))
       ((_ name pat) #'(define name (regexp pat))))))
+
+;; D: (rx `(: ,sub "suffix")) composes SRE patterns at expansion time;
+;; the result is a literal pattern usable anywhere rx-match etc. accept
+(define-syntax rx
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ tmpl)
+       (with-syntax ((sre (datum->syntax #'rx (rx-template->sre #'tmpl))))
+         #'sre)))))
 
 )

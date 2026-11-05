@@ -6,7 +6,7 @@
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 
-(import (rnrs (6)) (srfi :64 testing) (ufo regexp) (ufo regexp static))
+(import (rnrs (6)) (srfi :64 testing) (ufo regexp) (ufo regexp static) (ufo regexp lexer))
 
 (test-begin "ufo-regexp static (compile-time codegen)")
 
@@ -163,6 +163,35 @@
 (test-equal "split macro 1" (regexp-split "," "a,b,,c") (rx-split "," "a,b,,c"))
 (test-equal "split macro 2" (regexp-split "\\s+" " a  b ") (rx-split "\\s+" " a  b "))
 (test-equal "split macro 3" (regexp-split "z" "abc") (rx-split "z" "abc"))
+
+;; define-rx / lexer / rx composition
+(test-equal "define-rx searcher"
+  '(7 . #((5 . 7) #f))
+  (let ()
+    (define-rx digits "\\d+")
+    (digits "call 12-34 now" 0)))
+
+(test-assert "lexer tokens"
+  (let ()
+    (define-lexer next-token
+      (("\\s+") 'skip)
+      (("[0-9]+") (string->number lexeme))
+      (("[a-zA-Z_][a-zA-Z0-9_]*") (string->symbol lexeme))
+      (("=") 'eq))
+    (and (call-with-values
+             (lambda () (next-token "foo = 42" 0))
+           (lambda (t l p) (and (eq? t 'foo) (equal? l "foo") (= p 3))))
+         (call-with-values
+             (lambda () (next-token "foo = 42" 4))
+           (lambda (t l p) (and (eq? t 'eq) (= p 5))))
+         (call-with-values
+             (lambda () (next-token "foo = 42" 6))
+           (lambda (t l p) (and (= t 42) (= p 8))))
+         (not (next-token "???" 0)))))
+
+(test-equal "rx quasiquote composition"
+  #t
+  (rx-match? (rx `(: ,'(: "user" "-") (+ numeric))) "user-1234"))
 
 ;; variable patterns fall back to the runtime engine and agree
 (let ((pat "(a+)(b*)")
