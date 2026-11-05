@@ -29,8 +29,9 @@ static void bench(const char *name, thunk_t t, int rounds) {
 }
 
 static regex_t re_lit_anchor, re_lit_search, re_digits, re_words,
-    re_group, re_nested;
-static const char *texts[8];
+    re_group, re_nested, re_backref, re_backref_a;
+static const char *ref_text = "word word ";
+static const char *texts[9];
 
 static void find_all(const regex_t *re, const char *text) {
     const char *p = text;
@@ -39,6 +40,9 @@ static void find_all(const regex_t *re, const char *text) {
         if (m.rm_eo == 0) { p++; } else { p += m.rm_eo; }
     }
 }
+
+static void t_backref(void) { find_all(&re_backref, texts[8]); }
+static void t_backref_a(void) { regexec(&re_backref_a, ref_text, 0, NULL, 0); }
 
 static void t_lit_anchor(void) { find_all(&re_lit_anchor, texts[0]); }
 static void t_lit_search(void) { find_all(&re_lit_search, texts[1]); }
@@ -99,10 +103,20 @@ int main(void) {
     bench("group-extract", t_group, 7);
     bench("quant-nested-match", t_nested500, 7);
     bench("quant-nested-big", t_nested1000, 7);
-    /* no lookahead / backref support in POSIX ERE */
-    printf("look-ahead\tN/A\n");
-    printf("backref\tN/A\n");
-    printf("backref-anchored\tN/A\n");
+    /* no lookahead in POSIX ERE (compile fails); backrefs are a glibc
+       GNU extension and do work */
+    printf("look-ahead\tN/A (POSIX has no lookahead)\n");
+    {
+        static char rbuf[1 << 20];
+        size_t rl = 0;
+        for (int i = 0; i < 2000; i++)
+            rl += snprintf(rbuf + rl, sizeof(rbuf) - rl, "word word ");
+        texts[8] = rbuf;
+    }
+    regcomp(&re_backref, "([a-z]+) \\1", REG_EXTENDED);
+    regcomp(&re_backref_a, "^([a-z]+) \\1$", REG_EXTENDED);
+    bench("backref", t_backref, 7);
+    bench("backref-anchored", t_backref_a, 7);
     /* catastrophic case with a nested-quantifier pattern */
     {
         regex_t rec;
