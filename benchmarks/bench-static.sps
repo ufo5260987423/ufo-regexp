@@ -57,6 +57,19 @@
                             (append (string->list "example.com ")
                                     acc)))))))
 
+;; literal cases (macro path: rx-match?)
+(define haystack
+  (string-append (make-string 50000 #\x) "needle" (make-string 50000 #\x)))
+
+(bench "runtime lit-search "
+       (lambda () (regexp-match? "needle" haystack)))
+(bench "macro   lit-search "
+       (lambda () (rx-match? "needle" haystack)))
+(bench "runtime lit-anchor "
+       (lambda () (regexp-match? "^abcdefghijklmnopqrstuvwxyz0123456789$" words-text)))
+(bench "macro   lit-anchor "
+       (lambda () (rx-match? "^abcdefghijklmnopqrstuvwxyz0123456789$" words-text)))
+
 (bench "runtime \\d+ fold   "
        (lambda () (regexp-fold "\\d+" (lambda (m n) (+ n 1)) 0 digits-text)))
 (bench "macro   \\d+ fold   "
