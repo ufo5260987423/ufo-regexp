@@ -1,2 +1,6 @@
 bench-c
 *.class
+.vscode/
+benchmarks/bench-c
+benchmarks/bench-pcre2
+benchmarks/*.class

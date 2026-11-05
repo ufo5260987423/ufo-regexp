@@ -69,10 +69,28 @@ run-tests.sh            test runner
               "call 12-34 now")
 ```
 
+## Compile-time macros (faster)
+
+`(ufo regexp static)` provides `rx-match` / `rx-match?` / `rx-fold`:
+when the pattern is a literal (string or quoted SRE) without named
+groups, specialized matcher code is generated at macro-expansion time
+(character classes become 256-entry bitmaps, quantifiers become tight
+scan loops) — 3-5x faster than the runtime engine, on par with or
+faster than PCRE2 on class scanning. Other cases transparently fall
+back to the runtime engine.
+
+```scheme
+(import (rnrs (6)) (ufo regexp static))
+
+(rx-fold "\\d+" (lambda (m n) (+ n 1)) 0 "a1b22c333")  ; compiled at expansion time
+(rx-match? pat-var text)                                ; variable pattern: runtime
+```
+
 ## Running the tests
 
 ```sh
-sh run-tests.sh
+sh run-tests.sh                                                 # runtime engine (225 tests)
+scheme --libdirs .akku/lib:. --script tests/test-static.sps     # macro equivalence (462 tests)
 ```
 
 ## Differences from PCRE / known limitations

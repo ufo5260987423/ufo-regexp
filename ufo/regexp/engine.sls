@@ -17,6 +17,8 @@
     compile-ast            ; ast ngroups names -> matcher
     make-searcher          ; matcher ngroups -> (text start) -> (cons end groups) | #f
     resolve-group-index    ; names group -> index or #f
+    resolve-backrefs
+    literal-prefix
     )
   (import (rnrs (6)) (only (chezscheme) make-parameter) (ufo regexp ast))
 
