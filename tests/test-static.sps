@@ -166,7 +166,7 @@
 
 ;; define-rx / lexer / rx composition
 (test-equal "define-rx searcher"
-  '(7 . #((5 . 7) #f))
+  '(7 . #((5 . 7)))
   (let ()
     (define-rx digits "\\d+")
     (digits "call 12-34 now" 0)))
