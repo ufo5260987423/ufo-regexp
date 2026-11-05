@@ -86,6 +86,41 @@ back to the runtime engine.
 (rx-match? pat-var text)                                ; variable pattern: runtime
 ```
 
+## More compile-time macros
+
+`(ufo regexp static)` also provides:
+
+```scheme
+;; named compiled pattern (searcher procedure)
+(define-rx digits "\\d+")
+(digits "call 12-34" 0)        ; => (7 . #((5 . 7) #f))
+
+;; replacement / split, templates parsed at expansion time
+(rx-replace-all "([a-z]+)@([a-z]+)" "a@b c@d" "\\2.\\1")
+(rx-split "," "a,b,,c")
+
+;; SRE composition at expansion time (unquote must be quoted)
+(rx-match? (rx `(: ,'(: "user" "-") (+ numeric))) "user-1234")
+
+(import (ufo regexp lexer))
+;; lexer generator: prioritized rules -> one scanning function
+(define-lexer next-token
+  (("\\s+")                   'skip)
+  (("[0-9]+")                 (string->number lexeme))
+  (("[a-zA-Z_][a-zA-Z0-9_]*") (string->symbol lexeme))
+  (("=")                      'eq))
+(next-token "foo = 42" 0)      ; => (values foo "foo" 3)
+```
+
+Code generation specializations: character classes become 256-entry
+bitmap constants; `(char|class)+/*/{m,n}` become tight scan loops;
+repetitions followed by a single-char terminator fuse into one scan
+that only enters the continuation where the terminator matches;
+alternations with disjoint first-char sets compile to a dispatch;
+consecutive literal chars fuse into one multi-character check;
+patterns provably free of nested unbounded repetition omit the
+backtrack step counter entirely.
+
 ## Running the tests
 
 ```sh
