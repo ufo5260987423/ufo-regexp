@@ -114,13 +114,14 @@
 
 (define (cgen-make-searcher ast ngroups names . maybe-anchored)
   (let* ((anchored? (and (pair? maybe-anchored) (car maybe-anchored)))
-         (ast (resolve-backrefs ast names))
+         (ast (resolve-backrefs ast names ngroups))
          (reentrant-groups (reentrant-group-flags ast ngroups))
          (prefix (literal-prefix ast))
          (class-count 0)
          (class-env '())
          (gpos-count 0)
          (look-fail-count 0)
+         (rep-loop-count 0)
          (tick (if (catastrophe-free? ast) '#f tick-action))
          (accept accept-action))
 
@@ -135,6 +136,11 @@
       (let ((n look-fail-count))
         (set! look-fail-count (+ n 1))
         (string->symbol (string-append "look-fail-" (number->string n)))))
+
+    (define (new-rep-loop!)
+      (let ((n rep-loop-count))
+        (set! rep-loop-count (+ n 1))
+        (string->symbol (string-append "rep-loop-" (number->string n)))))
 
     ;; -- character-class predicates (256-bitmap + range fallback) ----
     (define (class-pred cs)
@@ -155,7 +161,11 @@
                       (cond ((and (<= lo 255) (>= hi 0))
                              (do ((i (max 0 lo) (+ i 1)))
                                  ((> i (min 255 hi)))
-                               (vector-set! bitmap i #t)))
+                               (vector-set! bitmap i #t))
+                             (when (> hi 255)
+                               (set! hi-ranges
+                                     (cons (cons (integer->char 256) (cdr r))
+                                           hi-ranges))))
                             (else (set! hi-ranges (cons r hi-ranges))))))
                   cs)
         (let ((test (if (null? hi-ranges)
@@ -412,24 +422,23 @@
            `(lambda (,gp groups fk)
               (,m ,gp groups fk))))
         (($look)
-         ;; NB: the look's own failure continuation is bound to a
-         ;; unique local name -- inside the body's success continuation
-         ;; the free name `fk` would bind to the body matcher's failure
-         ;; continuation (the baked-k protocol), not the look's
+         ;; The look's input position and failure continuation need
+         ;; unique names: body matchers also bind `pos` and `fk`.
          (let* ((positive? (caddr node))
+                (pos-name (new-gpos!))
                 (fail-name (new-look-fail!))
                 (mb (emit-node (cadr node)
                                `(lambda (pos2 groups2 fk2)
                                   (if ,positive?
-                                      (,k pos groups2 fk2)
+                                      (,k ,pos-name groups2 fk2)
                                       (,fail-name))))))
-           `(lambda (pos groups fk)
+           `(lambda (,pos-name groups fk)
               (let ((,fail-name fk))
-                (,mb pos groups
+                (,mb ,pos-name groups
                      (lambda ()
                        (if ,positive?
                            (,fail-name)
-                           (,k pos groups ,fail-name))))))))
+                           (,k ,pos-name groups ,fail-name))))))))
         (else (assertion-violation 'emit-node "unknown AST node" node))))
 
     ;; -- repetition ---------------------------------------------------
@@ -461,43 +470,47 @@
     ;; general unbounded optional part; REQUIRED is the matcher for the
     ;; already-unrolled required part, with baked success = this loop
     (define (emit-opt-unbounded sub greedy required)
-      (if greedy
-          (let ((mb (emit-node sub `(lambda (p2 g2 f2)
-                                      (if (= p2 p)
-                                          (,required p2 g2 f2)
-                                          (loop p2 g2 f2))))))
-            `(lambda (pos groups fk)
-               (let loop ((p pos) (g groups) (f fk))
-                 (,mb p g (lambda () (,required p g f))))))
-          (let ((mb (emit-node sub `(lambda (p2 g2 f2)
-                                      (if (= p2 p) (f2) (loop p2 g2 f2))))))
-            `(lambda (pos groups fk)
-               (let loop ((p pos) (g groups) (f fk))
-                 (,required p g
-                            (lambda () (,mb p g f))))))))
+      (let ((loop-name (new-rep-loop!)))
+        (if greedy
+            (let ((mb (emit-node sub `(lambda (p2 g2 f2)
+                                        (if (= p2 p)
+                                            (,required p2 g2 f2)
+                                            (,loop-name p2 g2 f2))))))
+              `(lambda (pos groups fk)
+                 (let ,loop-name ((p pos) (g groups) (f fk))
+                   (,mb p g (lambda () (,required p g f))))))
+            (let ((mb (emit-node sub `(lambda (p2 g2 f2)
+                                        (if (= p2 p)
+                                            (f2)
+                                            (,loop-name p2 g2 f2))))))
+              `(lambda (pos groups fk)
+                 (let ,loop-name ((p pos) (g groups) (f fk))
+                   (,required p g
+                              (lambda () (,mb p g f)))))))))
 
     (define (emit-opt-bounded sub count greedy required)
-      (if greedy
-          (let ((mb (emit-node sub `(lambda (p2 g2 f2)
-                                      (if (= p2 p)
-                                          (,required p2 g2 f2)
-                                          (loop p2 g2 f2 (- count 1)))))))
-            `(lambda (pos groups fk)
-               (let loop ((p pos) (g groups) (f fk) (count ,count))
-                 (if (<= count 0)
-                     (,required p g f)
-                     (,mb p g (lambda () (,required p g f)))))))
-          (let ((mb (emit-node sub `(lambda (p2 g2 f2)
-                                      (if (= p2 p)
-                                          (f2)
-                                          (loop p2 g2 f2 (- count 1)))))))
-            `(lambda (pos groups fk)
-               (let loop ((p pos) (g groups) (f fk) (count ,count))
-                 (,required p g
-                            (lambda ()
-                              (if (<= count 0)
-                                  (f)
-                                  (,mb p g f)))))))))
+      (let ((loop-name (new-rep-loop!)))
+        (if greedy
+            (let ((mb (emit-node sub `(lambda (p2 g2 f2)
+                                        (if (= p2 p)
+                                            (,required p2 g2 f2)
+                                            (,loop-name p2 g2 f2 (- count 1)))))))
+              `(lambda (pos groups fk)
+                 (let ,loop-name ((p pos) (g groups) (f fk) (count ,count))
+                   (if (<= count 0)
+                       (,required p g f)
+                       (,mb p g (lambda () (,required p g f)))))))
+            (let ((mb (emit-node sub `(lambda (p2 g2 f2)
+                                        (if (= p2 p)
+                                            (f2)
+                                            (,loop-name p2 g2 f2 (- count 1)))))))
+              `(lambda (pos groups fk)
+                 (let ,loop-name ((p pos) (g groups) (f fk) (count ,count))
+                   (,required p g
+                              (lambda ()
+                                (if (<= count 0)
+                                    (f)
+                                    (,mb p g f))))))))))
 
     ;; specialized scan-loop repetition for ($char c) / ($class cs)
     (define (emit-rep-scan sub min max greedy k)
@@ -507,23 +520,24 @@
              (run-end `(let scan ((j pos))
                          (if (and (< j len) ,test)
                              (scan (+ j 1))
-                             j))))
+                             j)))
+             (loop-name (new-rep-loop!)))
         (if greedy
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q ,(if max `(min pend (+ pos ,max)) 'pend)))
+                 (let ,loop-name ((q ,(if max `(min pend (+ pos ,max)) 'pend)))
                    (if (< q (+ pos ,min))
                        (fk)
                        (begin ,tick
-                              (,k q groups (lambda () (try (- q 1)))))))))
+                              (,k q groups (lambda () (,loop-name (- q 1)))))))))
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q (+ pos ,min))
-                           (qend ,(if max `(min pend (+ pos ,max)) 'pend)))
+                 (let ,loop-name ((q (+ pos ,min))
+                                  (qend ,(if max `(min pend (+ pos ,max)) 'pend)))
                    (if (> q qend)
                        (fk)
                        (begin ,tick
-                              (,k q groups (lambda () (try (+ q 1) qend)))))))))))
+                              (,k q groups (lambda () (,loop-name (+ q 1) qend)))))))))))
 
     ;; B2: scan-loop repetition for a fixed multi-char body STR
     (define (emit-rep-scan-str str min max greedy k)
@@ -537,21 +551,22 @@
                          (if (and (<= (+ j ,n) len) ,unit)
                              (scan (+ j ,n))
                              j)))
-             (unit-min (* min n)))
+             (unit-min (* min n))
+             (loop-name (new-rep-loop!)))
         (if greedy
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q ,(if max `(min pend (+ pos ,(* max n))) 'pend)))
+                 (let ,loop-name ((q ,(if max `(min pend (+ pos ,(* max n))) 'pend)))
                    (if (< q (+ pos ,unit-min))
                        (fk)
-                       (,k q groups (lambda () (try (- q ,n))))))))
+                       (,k q groups (lambda () (,loop-name (- q ,n))))))))
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q (+ pos ,unit-min))
-                           (qend ,(if max `(min pend (+ pos ,(* max n))) 'pend)))
+                 (let ,loop-name ((q (+ pos ,unit-min))
+                                  (qend ,(if max `(min pend (+ pos ,(* max n))) 'pend)))
                    (if (> q qend)
                        (fk)
-                       (,k q groups (lambda () (try (+ q ,n) qend))))))))))
+                       (,k q groups (lambda () (,loop-name (+ q ,n) qend))))))))))
 
     ;; C1: fuse (char/class)+ followed by a single-char terminator into
     ;; one scan.  Greedy: find the terminator from the run end down to
@@ -574,25 +589,27 @@
                          (if (and (< j len) ,test)
                              (scan (+ j 1))
                              j)))
-             (qmax (and max `(min pend (+ pos ,(* 1 max)))))  ; unused placeholder
-             (tick tick))
+             (tick tick)
+             (loop-name (new-rep-loop!)))
         (if greedy
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q ,(if max `(min pend (+ pos ,max)) 'pend)))
+                 (let ,loop-name ((q ,(if max `(min pend (+ pos ,max)) 'pend)))
                    (cond ((< q (+ pos ,min)) (fk))
                          ((and (< q len) (char=? ,tc (string-ref text q)))
                           (begin ,tick
-                                 (,k (+ q 1) groups (lambda () (try (- q 1))))))
-                         (else (try (- q 1)))))))
+                                 (,k (+ q 1) groups
+                                      (lambda () (,loop-name (- q 1))))))
+                         (else (,loop-name (- q 1)))))))
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q (+ pos ,min)))
+                 (let ,loop-name ((q (+ pos ,min)))
                    (cond ((or (> q pend) ,(if max `(> q (+ pos ,max)) #f)) (fk))
                          ((and (< q len) (char=? ,tc (string-ref text q)))
                           (begin ,tick
-                                 (,k (+ q 1) groups (lambda () (try (+ q 1))))))
-                         (else (try (+ q 1))))))))))
+                                 (,k (+ q 1) groups
+                                      (lambda () (,loop-name (+ q 1))))))
+                         (else (,loop-name (+ q 1))))))))))
 
     ;; can this seq element start a fused scan+terminator matcher?
     (define (rep-scannable? node)
@@ -943,13 +960,6 @@
                          (,kons-datum (make-match-obj ,text-datum start end
                                                       groups ',names-alist)
                                       acc)))))))))))
-
-;; Build a datum that evaluates to the names alist without using
-;; the quote special form (avoids phase issues in generated code).
-;; macro-side predicate: is this datum a compile-time-compilable pattern?
-
-;; named groups are not supported by the code generator yet: the
-;; macros fall back to the runtime engine for those patterns
 
 ;; Datum protocol: matchers and success continuations are all
 ;;   (lambda (pos groups fk) ...)

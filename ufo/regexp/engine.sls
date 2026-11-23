@@ -94,31 +94,35 @@
 ;;; Compilation
 ;;; ------------------------------------------------------------------
 
-;; Replace named backreferences by group indices (error on unknown names).
-(define (resolve-backrefs node names)
+;; Resolve backreferences and reject unknown names or invalid group indices.
+(define (resolve-backrefs node names ngroups)
   (case (car node)
     (($epsilon $char $any $class $anchor) node)
     (($backref)
      (let ((key (cadr node)))
        (if (integer? key)
-           node
+           (begin
+             (when (or (< key 1) (>= key ngroups))
+               (raise-regexp-parse-error
+                "backreference refers to a non-existent group" key))
+             node)
            (cond ((assq key names)
                   => (lambda (p) (make-$backref (cdr p))))
                  (else (raise-regexp-parse-error
                         "unknown group name in backreference" key))))))
-    (($seq) (cons '$seq (map (lambda (n) (resolve-backrefs n names)) (cdr node))))
-    (($alt) (cons '$alt (map (lambda (n) (resolve-backrefs n names)) (cdr node))))
-    (($rep) (list '$rep (resolve-backrefs (cadr node) names)
+    (($seq) (cons '$seq (map (lambda (n) (resolve-backrefs n names ngroups)) (cdr node))))
+    (($alt) (cons '$alt (map (lambda (n) (resolve-backrefs n names ngroups)) (cdr node))))
+    (($rep) (list '$rep (resolve-backrefs (cadr node) names ngroups)
                     (caddr node) (cadddr node) (car (cddddr node))))
-    (($group) (list '$group (resolve-backrefs (cadr node) names) (caddr node)))
-    (($look) (list '$look (resolve-backrefs (cadr node) names) (caddr node)))
+    (($group) (list '$group (resolve-backrefs (cadr node) names ngroups) (caddr node)))
+    (($look) (list '$look (resolve-backrefs (cadr node) names ngroups) (caddr node)))
     (else node)))
 
 ;; Compile an AST to a top-level matcher (5 arguments).
 ;; Returns two values: the matcher and a literal prefix string (or #f)
 ;; that the search driver uses to skip non-candidate positions.
 (define (compile-ast ast ngroups names)
-  (let ((ast (resolve-backrefs ast names)))
+  (let ((ast (resolve-backrefs ast names ngroups)))
     (values (compile-node ast)
             (literal-prefix ast))))
 

@@ -162,6 +162,48 @@ def runtime_results(cases):
     return results
 
 
+def shrink(value, still_fails):
+    granularity = 2
+    while value:
+        chunk = (len(value) + granularity - 1) // granularity
+        reduced = False
+        for start in range(0, len(value), chunk):
+            candidate = value[:start] + value[start + chunk:]
+            if candidate != value and still_fails(candidate):
+                value = candidate
+                granularity = max(2, granularity - 1)
+                reduced = True
+                break
+        if not reduced:
+            if granularity >= len(value):
+                break
+            granularity = min(len(value), granularity * 2)
+    return value
+
+
+def minimize_failure(pattern, text, pcre2):
+    budget = [160]
+
+    def differs(candidate_pattern, candidate_text):
+        if budget[0] <= 0:
+            return False
+        budget[0] -= 1
+        try:
+            expected = pcre2.match(candidate_pattern, candidate_text)
+            actual = runtime_results([(candidate_pattern, candidate_text)])[0]
+        except (RuntimeError, UnicodeError):
+            return False
+        return expected != actual
+
+    for _ in range(2):
+        previous = (pattern, text)
+        text = shrink(text, lambda candidate: differs(pattern, candidate))
+        pattern = shrink(pattern, lambda candidate: differs(candidate, text))
+        if (pattern, text) == previous:
+            break
+    return pattern, text
+
+
 def main():
     cases = generate_cases()
     pcre2 = Pcre2()
@@ -176,6 +218,9 @@ def main():
         print("FAIL %r on %r\n  PCRE2: %r\n  Scheme: %r" %
               (pattern, text, expected, actual))
     if failures:
+        pattern, text = minimize_failure(failures[0][0], failures[0][1], pcre2)
+        print("Minimal failure: %r on %r\n  PCRE2: %r\n  Scheme: %r" %
+              (pattern, text, pcre2.match(pattern, text), runtime_results([(pattern, text)])[0]))
         print("PCRE2 differential: %d/%d cases failed" % (len(failures), len(cases)))
         return 1
     print("PCRE2 differential: %d cases passed" % len(cases))

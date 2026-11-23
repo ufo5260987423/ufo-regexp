@@ -398,6 +398,24 @@
   (test-assert "unknown named backreference"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
       (regexp "(?<x>a)\\k<y>")))
+  (test-assert "invalid repetition range"
+    (guard (e ((regexp-parse-error? e) #t) (else #f))
+      (regexp "a{3,2}")))
+  (test-assert "bad hex escape"
+    (guard (e ((regexp-parse-error? e) #t) (else #f))
+      (regexp "\\xG0")))
+  (test-assert "short hex escape"
+    (guard (e ((regexp-parse-error? e) #t) (else #f))
+      (regexp "\\x1")))
+  (test-assert "unterminated group name"
+    (guard (e ((regexp-parse-error? e) #t) (else #f))
+      (regexp "(?<nameabc")))
+  (test-assert "SRE backreference out of range"
+    (guard (e ((regexp-parse-error? e) #t) (else #f))
+      (regexp '(backref 2))))
+  (test-assert "SRE backreference negative"
+    (guard (e ((regexp-parse-error? e) #t) (else #f))
+      (regexp '(backref -1))))
   (test-assert "unexpected close paren"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
       (regexp "a)b")))

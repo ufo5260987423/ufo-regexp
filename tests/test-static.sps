@@ -137,6 +137,29 @@
   "a"
   (regexp-match-submatch (regexp-match "a" "abca" 2)))
 
+(define (match-span m)
+  (and m (list (regexp-match-start m) (regexp-match-end m))))
+
+(define-syntax check-offsets
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ pat text (start ...))
+       #'(for-each
+          (lambda (offset)
+            (let ((a (regexp-match pat text offset))
+                  (b (rx-match pat text offset)))
+              (test-equal (format #f "offset ~s on ~s at ~s"
+                                  'pat 'text offset)
+                (match-span a) (match-span b))))
+          (list start ...))))))
+
+(check-offsets "a" "abca" (-1 0 1 2 4 5))
+(check-offsets "" "ab" (0 1 2 3))
+(check-offsets "^b" "a\nb" (0 1 2 3))
+(check-offsets "\\Aabc" "abcabc" (0 1 3))
+(check-offsets "(a)?\\1" "b" (0 1 2))
+(check-offsets "🙂" "a🙂b🙂" (0 1 2 3 4))
+
 ;; backtrack limit applies to generated code too
 (test-assert "macro backtrack limit"
   (guard (e ((regexp-backtrack-limit? e) #t) (else #f))
@@ -170,6 +193,13 @@
 (test-equal "split macro 1" (regexp-split "," "a,b,,c") (rx-split "," "a,b,,c"))
 (test-equal "split macro 2" (regexp-split "\\s+" " a  b ") (rx-split "\\s+" " a  b "))
 (test-equal "split macro 3" (regexp-split "z" "abc") (rx-split "z" "abc"))
+
+(test-equal "rx-fold match objects stay independent"
+  '("12" "34")
+  (let ((matches
+         (reverse (rx-fold "(\\d+)" (lambda (m acc) (cons m acc))
+                           '() "12 34"))))
+    (map (lambda (m) (regexp-match-submatch m 1)) matches)))
 
 ;; define-rx / lexer / rx composition
 (test-equal "define-rx searcher"

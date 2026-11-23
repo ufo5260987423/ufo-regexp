@@ -136,15 +136,15 @@ backtrack step counter entirely.
 sh run-tests.sh   # runtime, macro, and generated differential suites
 ```
 
-The Scheme suites currently contain 225 runtime tests, 510 macro tests,
-and 1814 generated differential assertions. The generated cases use a
-fixed seed; regenerate them after intentionally changing the generator:
+The Scheme suites currently contain 231 runtime tests, 536 macro tests,
+and 4855 generated differential assertions. The generated cases use four
+fixed seeds; regenerate them after intentionally changing the generator:
 
 ```sh
 python3 tests/generate_differential.py
 ```
 
-An additional 256 generated cases can be compared directly with PCRE2:
+An additional 640 generated cases can be compared directly with PCRE2:
 
 ```sh
 python3 tests/test_pcre2_differential.py
