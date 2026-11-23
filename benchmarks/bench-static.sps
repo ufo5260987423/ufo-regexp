@@ -84,6 +84,18 @@
 (bench "macro   email fold "
        (lambda () (rx-fold "([a-z]+)@([a-z]+\\.com)"
                            (lambda (m n) (+ n 1)) 0 email-text)))
+(bench "runtime email read "
+       (lambda () (regexp-fold "([a-z]+)@([a-z]+\\.com)"
+                               (lambda (m n)
+                                 (regexp-match-submatch m 1)
+                                 (+ n 1))
+                               0 email-text)))
+(bench "macro   email read "
+       (lambda () (rx-fold "([a-z]+)@([a-z]+\\.com)"
+                           (lambda (m n)
+                             (regexp-match-submatch m 1)
+                             (+ n 1))
+                           0 email-text)))
 (bench "runtime backref    "
        (lambda () (regexp-fold "(\\w+) \\1" (lambda (m n) (+ n 1)) 0 ref-text)))
 (bench "macro   backref    "

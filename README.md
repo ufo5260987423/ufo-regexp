@@ -33,6 +33,7 @@ Both compile to the same AST and share one matching engine.
 
 * Chez Scheme (tested with 10.4.1; executable named `scheme`)
 * [Akku.scm](https://akkuscm.org/) (only needed to install the test dependency `chez-srfi`)
+* Optional external differential tests: Python 3 and PCRE2 (`libpcre2-8`)
 
 ## Layout
 
@@ -43,8 +44,16 @@ ufo/regexp/ast.sls      AST nodes, charsets, conditions
 ufo/regexp/parse.sls    string-syntax parser
 ufo/regexp/sre.sls      SRE-syntax compiler
 ufo/regexp/engine.sls   backtracking engine (compile + search)
-tests/test-regexp.sps   srfi-64 test suite
-run-tests.sh            test runner
+ufo/regexp/static.sls   compile-time matching macros
+ufo/regexp/cgen.sls     specialized code generator
+ufo/regexp/lexer.sls    lexer generator
+tests/test-regexp.sps   runtime test suite
+tests/test-static.sps   macro equivalence and regression tests
+tests/test-differential.sps
+                        generated runtime/macro differential tests
+tests/test_pcre2_differential.py
+                        optional PCRE2 differential test
+run-tests.sh            Scheme test runner
 ```
 
 ## Usage
@@ -72,12 +81,12 @@ run-tests.sh            test runner
 ## Compile-time macros (faster)
 
 `(ufo regexp static)` provides `rx-match` / `rx-match?` / `rx-fold`:
-when the pattern is a literal (string or quoted SRE) without named
-groups, specialized matcher code is generated at macro-expansion time
-(character classes become 256-entry bitmaps, quantifiers become tight
-scan loops) — 3-5x faster than the runtime engine, on par with or
-faster than PCRE2 on class scanning. Other cases transparently fall
-back to the runtime engine.
+when the pattern is a literal (string or quoted SRE), specialized
+matcher code is generated at macro-expansion time (character classes
+become 256-entry bitmaps, quantifiers become tight scan loops). This is
+typically 3-5x faster than the runtime engine on scan-heavy patterns;
+named groups are supported. Variable patterns transparently fall back
+to the runtime engine.
 
 ```scheme
 (import (rnrs (6)) (ufo regexp static))
@@ -124,8 +133,23 @@ backtrack step counter entirely.
 ## Running the tests
 
 ```sh
-sh run-tests.sh                                                 # runtime engine (225 tests)
-scheme --libdirs .akku/lib:. --script tests/test-static.sps     # macro equivalence (462 tests)
+sh run-tests.sh   # runtime, macro, and generated differential suites
+```
+
+The Scheme suites currently contain 225 runtime tests, 510 macro tests,
+and 1814 generated differential assertions. The generated cases use a
+fixed seed; regenerate them after intentionally changing the generator:
+
+```sh
+python3 tests/generate_differential.py
+```
+
+An additional 256 generated cases can be compared directly with PCRE2:
+
+```sh
+python3 tests/test_pcre2_differential.py
+# If the dynamic linker cannot find PCRE2:
+PCRE2_LIBRARY=/path/to/libpcre2-8.so.0 python3 tests/test_pcre2_differential.py
 ```
 
 ## Differences from PCRE / known limitations

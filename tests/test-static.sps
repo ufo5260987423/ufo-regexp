@@ -76,6 +76,8 @@
   ("^a{2,}$" "aaaa")
   ("^a{2,3}$" "aaa")
   ("^a{2,3}$" "aaaa")
+  ("^0{1,2}?" "ac\n01 1a")
+  ("(?:ab){1,2}?" "abab")
   ("a(.*?)c" "abcabc")
   ("a(.*?)c" "ac")
   ("a(b+)c" "abbbc")
@@ -88,6 +90,8 @@
   ("(a+)\\1" "aa")
   ("(\\w+) \\1" "foo foo")
   ("(a)\\1" "ab")
+  ("(a{0,2})?\\1" "_2")
+  ("(?<g4>(?:\\D|b))?\\k<g4>c??" "abab")
   ("(a+)(a*)" "aaa")
   ("(a+)(a+)c" "aaac")
   ("a(?=b)" "ab")
@@ -109,6 +113,7 @@
   ("(?<w>\\w+)\\s+\\k<w>" "foo foo")
   ("(a)?b" "ab")
   ("a|b|c" "xxbxx")
+  ("(?:.|[a-c])" "a")
   ("(?:ab)+c" "ababc")
   ("a()*c" "ac")
   ("\\d{3}-\\d{4}" "555-1234")
@@ -172,6 +177,15 @@
   (let ()
     (define-rx digits "\\d+")
     (digits "call 12-34 now" 0)))
+
+(test-equal "define-rx results are independent"
+  '(2 (0 . 2) 5 (3 . 5))
+  (let ()
+    (define-rx digits "(\\d+)")
+    (let ((first (digits "12 34" 0)))
+      (let ((second (digits "12 34" 3)))
+        (list (car first) (vector-ref (cdr first) 1)
+              (car second) (vector-ref (cdr second) 1))))))
 
 (test-assert "lexer tokens"
   (let ()

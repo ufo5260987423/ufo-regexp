@@ -80,6 +80,21 @@
                 (memq (caadr node) '($char $class))))))
     (else #f)))
 
+(define (reentrant-group-flags ast ngroups)
+  (let ((flags (make-vector ngroups #f)))
+    (let walk ((node ast) (reentrant? #f))
+      (case (car node)
+        (($seq $alt)
+         (for-each (lambda (child) (walk child reentrant?)) (cdr node)))
+        (($rep $look)
+         (walk (cadr node) #t))
+        (($group)
+         (when reentrant?
+           (vector-set! flags (caddr node) #t))
+         (walk (cadr node) reentrant?))
+        (else #f)))
+    flags))
+
 (define tick-action
   '(begin
      (set! steps (+ steps 1))
@@ -100,6 +115,7 @@
 (define (cgen-make-searcher ast ngroups names . maybe-anchored)
   (let* ((anchored? (and (pair? maybe-anchored) (car maybe-anchored)))
          (ast (resolve-backrefs ast names))
+         (reentrant-groups (reentrant-group-flags ast ngroups))
          (prefix (literal-prefix ast))
          (class-count 0)
          (class-env '())
@@ -176,8 +192,8 @@
 ;; can this node match the empty string?
 (define (nullable? node)
   (case (car node)
-    (($epsilon $anchor $look) #t)
-    (($char $any $class $backref) #f)
+    (($epsilon $anchor $look $backref) #t)
+    (($char $any $class) #f)
     (($seq) (for-all nullable? (cdr node)))
     (($alt) (exists nullable? (cdr node)))
     (($rep) (= (caddr node) 0))
@@ -188,7 +204,8 @@
 ;; the empty set means NODE can only match empty.
 (define (first-set node)
   (case (car node)
-    (($epsilon $anchor $look $backref) '())
+    (($epsilon $anchor $look) '())
+    (($backref) #f)
     (($char) (charset-of-char (cadr node)))
     (($class) (cadr node))
     (($any) cs:dot)
@@ -360,27 +377,38 @@
         (($rep) (emit-rep node k))
         (($group)
          ;; C1-full: frame-slot capture -- write two fixnums into the
-         ;; shared `slots` vector and mark participation in `groups`;
-         ;; no pair allocation; restore on backtrack rewrites the
-         ;; slots.  NB: `gp` is a fresh name per group so nested
-         ;; groups do not shadow the outer capture start.
+         ;; shared `slots` vector and mark participation in `groups`.
+         ;; Only groups under repetition/lookaround can have live old
+         ;; state when entered; other groups just clear participation
+         ;; on backtracking.  `gp` is fresh to avoid nested shadowing.
          (let* ((idx (caddr node))
                 (s0 (+ idx idx))
                 (s1 (+ idx idx 1))
                 (gp (new-gpos!))
-                (m (emit-node (cadr node)
-                              `(lambda (pos2 groups2 fk2)
-                                 (let ((old-s (vector-ref slots ,s0))
-                                       (old-e (vector-ref slots ,s1)))
-                                   (vector-set! slots ,s0 ,gp)
-                                   (vector-set! slots ,s1 pos2)
-                                   (vector-set! groups2 ,idx #t)
-                                   (,k pos2 groups2
-                                       (lambda ()
-                                         (vector-set! slots ,s0 old-s)
-                                         (vector-set! slots ,s1 old-e)
-                                         (vector-set! groups2 ,idx #f)
-                                         (fk2))))))))
+                (finish
+                 (if (vector-ref reentrant-groups idx)
+                     `(lambda (pos2 groups2 fk2)
+                        (let ((old-s (vector-ref slots ,s0))
+                              (old-e (vector-ref slots ,s1))
+                              (old-g (vector-ref groups2 ,idx)))
+                          (vector-set! slots ,s0 ,gp)
+                          (vector-set! slots ,s1 pos2)
+                          (vector-set! groups2 ,idx #t)
+                          (,k pos2 groups2
+                              (lambda ()
+                                (vector-set! slots ,s0 old-s)
+                                (vector-set! slots ,s1 old-e)
+                                (vector-set! groups2 ,idx old-g)
+                                (fk2)))))
+                     `(lambda (pos2 groups2 fk2)
+                        (vector-set! slots ,s0 ,gp)
+                        (vector-set! slots ,s1 pos2)
+                        (vector-set! groups2 ,idx #t)
+                        (,k pos2 groups2
+                            (lambda ()
+                              (vector-set! groups2 ,idx #f)
+                              (fk2))))))
+                (m (emit-node (cadr node) finish)))
            `(lambda (,gp groups fk)
               (,m ,gp groups fk))))
         (($look)
@@ -490,11 +518,12 @@
                               (,k q groups (lambda () (try (- q 1)))))))))
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q pos))
-                   (if (> q pend)
+                 (let try ((q (+ pos ,min))
+                           (qend ,(if max `(min pend (+ pos ,max)) 'pend)))
+                   (if (> q qend)
                        (fk)
                        (begin ,tick
-                              (,k q groups (lambda () (try (+ q 1))))))))))))
+                              (,k q groups (lambda () (try (+ q 1) qend)))))))))))
 
     ;; B2: scan-loop repetition for a fixed multi-char body STR
     (define (emit-rep-scan-str str min max greedy k)
@@ -518,10 +547,11 @@
                        (,k q groups (lambda () (try (- q ,n))))))))
             `(lambda (pos groups fk)
                (let ((pend ,run-end))
-                 (let try ((q (+ pos ,unit-min)))
-                   (if (> q pend)
+                 (let try ((q (+ pos ,unit-min))
+                           (qend ,(if max `(min pend (+ pos ,(* max n))) 'pend)))
+                   (if (> q qend)
                        (fk)
-                       (,k q groups (lambda () (try (+ q ,n)))))))))))
+                       (,k q groups (lambda () (try (+ q ,n) qend))))))))))
 
     ;; C1: fuse (char/class)+ followed by a single-char terminator into
     ;; one scan.  Greedy: find the terminator from the run end down to
@@ -631,17 +661,16 @@
                     (try ,try)
                     (%finalize
                      (lambda (gs slots end)
-                       (let ((out (make-vector ,ngroups #f)))
-                         (vector-set! out 0
-                                      (cons (vector-ref slots 0) end))
-                         (let loop ((i 1))
-                           (when (< i ,ngroups)
-                             (when (vector-ref gs i)
-                               (vector-set! out i
-                                            (cons (vector-ref slots (* i 2))
-                                                  (vector-ref slots (+ (* i 2) 1)))))
-                             (loop (+ i 1))))
-                         out))))
+                       (vector-set! gs 0
+                                    (cons (vector-ref slots 0) end))
+                       (let loop ((i 1))
+                         (when (< i ,ngroups)
+                           (when (vector-ref gs i)
+                             (vector-set! gs i
+                                          (cons (vector-ref slots (* i 2))
+                                                (vector-ref slots (+ (* i 2) 1)))))
+                           (loop (+ i 1))))
+                       gs)))
              ,search)))))
 
 )

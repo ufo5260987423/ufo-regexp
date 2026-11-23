@@ -1,3 +1,6 @@
 .akku
 *.so
+*.py[cod]
+__pycache__/
 .scheme-langserver.log
+.vscode/*.log

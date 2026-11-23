@@ -11,4 +11,6 @@ fi
 
 . .akku/bin/activate
 
-exec scheme --libdirs "$CHEZSCHEMELIBDIRS:." --script tests/test-regexp.sps
+for test_file in tests/test-regexp.sps tests/test-static.sps tests/test-differential.sps; do
+    scheme --libdirs "$CHEZSCHEMELIBDIRS:." --script "$test_file"
+done

@@ -103,9 +103,8 @@
              (let* ((top (car out))
                     (r (car in))
                     ;; extend top's hi if r starts at or before top's hi+1
-                    (top-hi+1 (integer->char
-                               (+ 1 (char->integer (cdr top))))))
-               (if (char<=? (car r) top-hi+1)
+                    (top-hi+1 (+ 1 (char->integer (cdr top)))))
+               (if (<= (char->integer (car r)) top-hi+1)
                    (loop (cdr in)
                          (cons (cons (car top)
                                      (if (char>? (cdr r) (cdr top))

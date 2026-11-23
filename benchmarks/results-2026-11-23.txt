@@ -1,0 +1,186 @@
++ uname -m
+x86_64
++ lscpu
+架构：                                   x86_64
+CPU 运行模式：                           32-bit, 64-bit
+Address sizes:                           39 bits physical, 48 bits virtual
+字节序：                                 Little Endian
+CPU:                                     8
+在线 CPU 列表：                          0-7
+厂商 ID：                                GenuineIntel
+型号名称：                               Intel(R) Core(TM) i7-8550U CPU @ 1.80GHz
+CPU 系列：                               6
+型号：                                   142
+每个核的线程数：                         2
+每个座的核数：                           4
+座：                                     1
+步进：                                   10
+Microcode version:                       0xf6
+CPU(s) scaling MHz:                      95%
+CPU 最大 MHz：                           4000.0000
+CPU 最小 MHz：                           400.0000
+BogoMIPS：                               3999.93
+标记：                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb pti ssbd ibrs ibpb stibp tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid mpx rdseed adx smap clflushopt intel_pt xsaveopt xsavec xgetbv1 xsaves dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp vnmi md_clear flush_l1d arch_capabilities
+虚拟化：                                 VT-x
+L1d 缓存：                               128 KiB (4 instances)
+L1i 缓存：                               128 KiB (4 instances)
+L2 缓存：                                1 MiB (4 instances)
+L3 缓存：                                8 MiB (1 instance)
+NUMA 节点：                              1
+NUMA 节点0 CPU：                         0-7
+Vulnerability Gather data sampling:      Mitigation; Microcode
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             KVM: Mitigation: Split huge pages
+Vulnerability L1tf:                      Mitigation; PTE Inversion; VMX conditional cache flushes, SMT vulnerable
+Vulnerability Mds:                       Mitigation; Clear CPU buffers; SMT vulnerable
+Vulnerability Meltdown:                  Mitigation; PTI
+Vulnerability Mmio stale data:           Mitigation; Clear CPU buffers; SMT vulnerable
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Mitigation; IBRS
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; IBRS; IBPB conditional; STIBP conditional; RSB filling; PBRSB-eIBRS Not affected; BHI Not affected
+Vulnerability Srbds:                     Mitigation; Microcode
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Mitigation; IBPB before exit to userspace
++ scheme --version
+10.4.1
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-static.sps
+runtime lit-search 	6.666666666666672e-5
+macro   lit-search 	9.999999999999916e-5
+runtime lit-anchor 	2.0000000000000017e-4
+macro   lit-anchor 	1.6666666666666682e-4
+runtime \d+ fold   	0.0015333333333333338
+macro   \d+ fold   	2.666666666666669e-4
+runtime [a-z]+ fold	0.0031333333333333343
+macro   [a-z]+ fold	7.000000000000006e-4
+runtime email fold 	0.00896666666666667
+macro   email fold 	0.001999999999999998
+runtime email read 	0.008933333333333333
+macro   email read 	0.0020000000000000018
+runtime backref    	4.0000000000000034e-4
+macro   backref    	1.3333333333333345e-4
+runtime lookahead  	9.999999999999639e-5
+macro   lookahead  	1.0000000000000379e-4
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-static.sps
+runtime lit-search 	1.0000000000000009e-4
+macro   lit-search 	9.999999999999916e-5
+runtime lit-anchor 	2.3333333333333355e-4
+macro   lit-anchor 	1.6666666666666682e-4
+runtime \d+ fold   	0.0014666666666666671
+macro   \d+ fold   	3.0000000000000024e-4
+runtime [a-z]+ fold	0.0031666666666666675
+macro   [a-z]+ fold	8.000000000000007e-4
+runtime email fold 	0.009733333333333333
+macro   email fold 	0.002200000000000002
+runtime email read 	0.010433333333333331
+macro   email read 	0.002200000000000002
+runtime backref    	4.666666666666671e-4
+macro   backref    	1.3333333333333345e-4
+runtime lookahead  	1.0000000000000379e-4
+macro   lookahead  	9.999999999999639e-5
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-static.sps
+runtime lit-search 	1.0000000000000009e-4
+macro   lit-search 	1.0000000000000009e-4
+runtime lit-anchor 	2.666666666666669e-4
+macro   lit-anchor 	1.3333333333333345e-4
+runtime \d+ fold   	0.0015000000000000005
+macro   \d+ fold   	2.999999999999984e-4
+runtime [a-z]+ fold	0.0031333333333333343
+macro   [a-z]+ fold	7.666666666666655e-4
+runtime email fold 	0.0098
+macro   email fold 	0.0022333333333333354
+runtime email read 	0.01076666666666667
+macro   email read 	0.002400000000000002
+runtime backref    	4.666666666666671e-4
+macro   backref    	1.3333333333333345e-4
+runtime lookahead  	9.999999999999639e-5
+macro   lookahead  	1.0000000000000379e-4
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench.sps
+lit-anchor	2.66666666666666e-4
+lit-search	1.0000000000000009e-4
+cls-digits	0.0014000000000000004
+cls-words	0.0029999999999999988
+group-extract	0.010266666666666667
+quant-nested-match	0.0
+quant-nested-big	3.333333333333336e-5
+look-ahead	1.3333333333333345e-4
+backref	4.333333333333337e-4
+backref-anchored	0.0
+cat-backtrack	0.2134
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench.sps
+lit-anchor	2.666666666666669e-4
+lit-search	1.3333333333333345e-4
+cls-digits	0.001533333333333333
+cls-words	0.0035000000000000005
+group-extract	0.010266666666666667
+quant-nested-match	0.0
+quant-nested-big	0.0
+look-ahead	1.3333333333333345e-4
+backref	4.666666666666671e-4
+backref-anchored	0.0
+cat-backtrack	0.20626666666666665
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench.sps
+lit-anchor	3.0000000000000024e-4
+lit-search	1.3333333333333345e-4
+cls-digits	0.001633333333333333
+cls-words	0.003466666666666667
+group-extract	0.0108
+quant-nested-match	0.0
+quant-nested-big	3.333333333333336e-5
+look-ahead	1.3333333333333345e-4
+backref	5.000000000000004e-4
+backref-anchored	0.0
+cat-backtrack	0.21313333333333334
++ ./benchmarks/bench-pcre2
+lit-anchor	0.000001
+lit-search	0.000003
+cls-digits	0.000779
+cls-words	0.002067
+group-extract	0.000533
+quant-nested-match	0.000001
+quant-nested-big	0.000002
+look-ahead	0.000391
+backref	0.000289
+backref-anchored	0.000000
+cat-backtrack	0.000000
++ python3 --version
+Python 3.13.18
++ python3 benchmarks/bench.py
+lit-anchor	0.000857
+lit-search	0.000018
+cls-digits	0.002566
+cls-words	0.006431
+group-extract	0.001158
+quant-nested-match	0.000001
+quant-nested-big	0.000002
+look-ahead	0.000827
+backref	0.000707
+backref-anchored	0.000001
+cat-backtrack	0.172712
++ java -version
+openjdk version "1.8.0_504"
+OpenJDK Runtime Environment (build 1.8.0_504-01)
+OpenJDK 64-Bit Server VM (build 25.504-b01, mixed mode)
++ java -cp benchmarks Bench
+lit-anchor	0.000504
+lit-search	0.000059
+cls-digits	0.000528
+cls-words	0.001802
+group-extract	0.000547
+quant-nested-match	0.000027
+quant-nested-big	0.000021
+look-ahead	0.000232
+backref	0.000241
+backref-anchored	0.000003
+cat-backtrack	0.118303
