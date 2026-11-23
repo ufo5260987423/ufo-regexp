@@ -78,6 +78,12 @@
        (lambda () (regexp-fold "[a-z]+" (lambda (m n) (+ n 1)) 0 words-text)))
 (bench "macro   [a-z]+ fold"
        (lambda () (rx-fold "[a-z]+" (lambda (m n) (+ n 1)) 0 words-text)))
+(bench "runtime email scan "
+       (lambda () (regexp-fold "[a-z]+@[a-z]+\\.com"
+                               (lambda (m n) (+ n 1)) 0 email-text)))
+(bench "macro   email scan "
+       (lambda () (rx-fold "[a-z]+@[a-z]+\\.com"
+                           (lambda (m n) (+ n 1)) 0 email-text)))
 (bench "runtime email fold "
        (lambda () (regexp-fold "([a-z]+)@([a-z]+\\.com)"
                                (lambda (m n) (+ n 1)) 0 email-text)))

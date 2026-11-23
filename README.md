@@ -125,8 +125,9 @@ to the runtime engine.
 
 Code generation specializations: character classes become 256-entry
 bitmap constants; `(char|class)+/*/{m,n}` become tight scan loops;
-repetitions followed by a single-char terminator fuse into one scan
-that only enters the continuation where the terminator matches;
+repetitions followed by a literal terminator fuse into one scan
+that only enters the continuation where the whole terminator matches;
+greedy repetitions with a disjoint terminator first char avoid backtracking;
 alternations with disjoint first-char sets compile to a dispatch;
 consecutive literal chars fuse into one multi-character check;
 patterns provably free of nested unbounded repetition omit the
@@ -138,7 +139,7 @@ backtrack step counter entirely.
 sh run-tests.sh   # runtime, macro, and generated differential suites
 ```
 
-The Scheme suites currently contain 233 runtime tests, 567 macro tests,
+The Scheme suites currently contain 233 runtime tests, 612 macro tests,
 and 4855 generated differential assertions. The generated cases use four
 fixed seeds; regenerate them after intentionally changing the generator:
 

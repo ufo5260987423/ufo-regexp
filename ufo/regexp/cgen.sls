@@ -296,7 +296,7 @@
     (cond ((null? ns) k)
           ((and (pair? (cdr ns))
                 (rep-scannable? (car ns))
-                (single-lit? (cadr ns)))
+                (literal-node? (cadr ns)))
            (emit-rep-then-lit (car ns) (cadr ns) (loop (cddr ns))))
           (else
            (emit-node (car ns) (loop (cdr ns)))))))
@@ -306,6 +306,8 @@
 (define (fixed-string node)
   (cond ((eq? (car node) '$char)
          (string (cadr node)))
+        ((eq? (car node) '$lit)
+         (cadr node))
         ((and (eq? (car node) '$seq)
               (for-all (lambda (n) (eq? (car n) '$char)) (cdr node)))
          (list->string (map cadr (cdr node))))
@@ -554,20 +556,22 @@
                        (fk)
                        (,k q groups (lambda () (,loop-name (+ q ,n) qend))))))))))
 
-    ;; C1: fuse (char/class)+ followed by a single-char terminator into
-    ;; one scan.  Greedy: find the terminator from the run end down to
-    ;; the minimum; only then enter the continuation.  This avoids
-    ;; re-running the whole continuation chain at every backtrack
-    ;; position when the terminator is absent (the dominant cost of
-    ;; search-heavy matching).
+    ;; C1: fuse char/class repetition followed by a literal terminator.
+    ;; Enter the continuation only where the whole terminator matches.
+    ;; When its first character is disjoint from the repeated set, greedy
+    ;; repetition is possessive and needs no backtracking loop.
     (define (emit-rep-then-lit rep term k)
       (let* ((sub (cadr rep))
              (min (caddr rep))
              (max (cadddr rep))
              (greedy (car (cddddr rep)))
-             (tc (if (eq? (car term) '$char)
-                     (cadr term)
-                     (string-ref (cadr term) 0)))
+             (ts (fixed-string term))
+             (tn (string-length ts))
+             (tc (string-ref ts 0))
+             (sub-cs (if (eq? (car sub) '$char)
+                         (charset-of-char (cadr sub))
+                         (cadr sub)))
+             (possessive? (and greedy (not (charset-contains? sub-cs tc))))
              (test (if (eq? (car sub) '$char)
                        `(char=? ,(cadr sub) (string-ref text j))
                        `(,(class-pred (cadr sub)) (string-ref text j))))
@@ -575,37 +579,52 @@
                          (if (and (< j len) ,test)
                              (scan (+ j 1))
                              j)))
+             (term-test
+              `(and (<= (+ q ,tn) len)
+                    (let loop ((i 0))
+                      (or (>= i ,tn)
+                          (and (char=? (string-ref text (+ q i))
+                                       (string-ref ,ts i))
+                               (loop (+ i 1)))))))
              (tick tick)
              (loop-name (new-rep-loop!)))
-        (if greedy
-            `(lambda (pos groups fk)
-               (let ((pend ,run-end))
-                 (let ,loop-name ((q ,(if max `(min pend (+ pos ,max)) 'pend)))
-                   (cond ((< q (+ pos ,min)) (fk))
-                         ((and (< q len) (char=? ,tc (string-ref text q)))
-                          (begin ,tick
-                                 (,k (+ q 1) groups
-                                      (lambda () (,loop-name (- q 1))))))
-                         (else (,loop-name (- q 1)))))))
-            `(lambda (pos groups fk)
-               (let ((pend ,run-end))
-                 (let ,loop-name ((q (+ pos ,min)))
-                   (cond ((or (> q pend) ,(if max `(> q (+ pos ,max)) #f)) (fk))
-                         ((and (< q len) (char=? ,tc (string-ref text q)))
-                          (begin ,tick
-                                 (,k (+ q 1) groups
-                                      (lambda () (,loop-name (+ q 1))))))
-                         (else (,loop-name (+ q 1))))))))))
+        (cond
+          (possessive?
+           `(lambda (pos groups fk)
+              (let ((pend ,run-end))
+                (let ((q ,(if max `(min pend (+ pos ,max)) 'pend)))
+                  (cond ((< q (+ pos ,min)) (fk))
+                        (,term-test
+                         (begin ,tick (,k (+ q ,tn) groups fk)))
+                        (else (fk)))))))
+          (greedy
+           `(lambda (pos groups fk)
+              (let ((pend ,run-end))
+                (let ,loop-name ((q ,(if max `(min pend (+ pos ,max)) 'pend)))
+                  (cond ((< q (+ pos ,min)) (fk))
+                        (,term-test
+                         (begin ,tick
+                                (,k (+ q ,tn) groups
+                                     (lambda () (,loop-name (- q 1))))))
+                        (else (,loop-name (- q 1))))))))
+          (else
+           `(lambda (pos groups fk)
+              (let ((pend ,run-end))
+                (let ,loop-name ((q (+ pos ,min)))
+                  (cond ((or (> q pend) ,(if max `(> q (+ pos ,max)) #f)) (fk))
+                        (,term-test
+                         (begin ,tick
+                                (,k (+ q ,tn) groups
+                                     (lambda () (,loop-name (+ q 1))))))
+                        (else (,loop-name (+ q 1)))))))))))
 
     ;; can this seq element start a fused scan+terminator matcher?
     (define (rep-scannable? node)
       (and (eq? (car node) '$rep)
            (memq (caadr node) '($char $class))))
 
-    (define (single-lit? node)
-      (or (eq? (car node) '$char)
-          (and (eq? (car node) '$lit)
-               (= 1 (string-length (cadr node))))))
+    (define (literal-node? node)
+      (and (fixed-string node) #t))
 
     ;; -- assemble the searcher ----------------------------------------
     (let* ((m (emit-node ast accept))
