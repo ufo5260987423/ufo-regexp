@@ -49,6 +49,11 @@
   ("abc" "abc")
   ("abc" "xabcx")
   ("abc" "abd")
+  ("abab" "aababaabab")
+  ("aaaa" "aaaaaaaa")
+  ("needle" "xxneedleneedle")
+  ("日本世界" "日日本世界")
+  ("🙂abc" "x🙂ab🙂abc")
   ("a.c" "abc")
   ("a.c" "a\nc")
   ("cat|dog" "hotdog")
@@ -158,6 +163,8 @@
 (check-offsets "^b" "a\nb" (0 1 2 3))
 (check-offsets "\\Aabc" "abcabc" (0 1 3))
 (check-offsets "(a)?\\1" "b" (0 1 2))
+(check-offsets "(x+x+)+y" "yxxxxz" (0 1))
+(check-offsets "needle" "xxneedleneedle" (0 1 3 8))
 (check-offsets "🙂" "a🙂b🙂" (0 1 2 3 4))
 
 ;; backtrack limit applies to generated code too
@@ -165,6 +172,11 @@
   (guard (e ((regexp-backtrack-limit? e) #t) (else #f))
     (parameterize ((regexp-backtrack-limit 100))
       (rx-match? "(a+)+$" (make-string 30 #\a)))))
+
+(test-equal "macro required character fails before backtracking"
+  #f
+  (parameterize ((regexp-backtrack-limit 1))
+    (rx-match? "(x+x+)+y" "xxxxz")))
 
 ;; replace / replace-all / split equivalence (macro vs runtime)
 (define replace-cases

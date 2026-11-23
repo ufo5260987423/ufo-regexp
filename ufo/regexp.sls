@@ -36,14 +36,16 @@
     ((regexp-obj? pattern) pattern)
     ((string? pattern)
      (let-values (((ast ngroups names) (parse-string pattern)))
-       (let-values (((matcher prefix) (compile-ast ast ngroups names)))
+       (let-values (((matcher prefix required) (compile-ast ast ngroups names)))
          (make-regexp-obj pattern ngroups names
-                          (make-searcher matcher ngroups prefix)))))
+                          (make-searcher matcher ngroups prefix
+                                         (leading-anchor ast) required)))))
     ((or (symbol? pattern) (char? pattern) (pair? pattern))
      (let-values (((ast ngroups names) (sre->ast pattern)))
-       (let-values (((matcher prefix) (compile-ast ast ngroups names)))
+       (let-values (((matcher prefix required) (compile-ast ast ngroups names)))
          (make-regexp-obj pattern ngroups names
-                          (make-searcher matcher ngroups prefix)))))
+                          (make-searcher matcher ngroups prefix
+                                         (leading-anchor ast) required)))))
     (else
      (assertion-violation 'regexp "not a regexp pattern" pattern))))
 
@@ -63,7 +65,11 @@
                            (cdr r) (regexp-obj-names re))))))
 
 (define (regexp-match? pattern text . maybe-start)
-  (and (apply regexp-match pattern text maybe-start) #t))
+  (unless (string? text)
+    (assertion-violation 'regexp-match? "text must be a string" text))
+  (let ((re (regexp pattern))
+        (start (if (null? maybe-start) 0 (car maybe-start))))
+    (and ((regexp-obj-matcher re) text start) #t)))
 
 (define (%group-index m group)
   (let ((idx (resolve-group-index (match-obj-names m) group)))

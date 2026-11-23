@@ -435,6 +435,12 @@
     (regexp-match? "(a+)+$" (make-string 20 #\a)))
   (test-assert "no limit by default (small backtrack)"
     (not (regexp-match? "(a+)+$" (string-append (make-string 15 #\a) "b"))))
+  (test-equal "missing required character fails before backtracking"
+    #f
+    (parameterize ((regexp-backtrack-limit 1))
+      (regexp-match? "(x+x+)+y" "xxxxz")))
+  (test-assert "required character analysis preserves alternation"
+    (regexp-match? "(?:(x+x+)+y|z)" "z"))
   (test-assert "unlimited when #f"
     (parameterize ((regexp-backtrack-limit #f))
       (regexp-match? "a*b" (string-append (make-string 1000 #\a) "b")))))

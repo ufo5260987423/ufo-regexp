@@ -14,11 +14,15 @@
     match-obj-text match-obj-start match-obj-end
     match-obj-groups match-obj-names
     ;; compilation and search
-    compile-ast            ; ast ngroups names -> matcher
+    compile-ast            ; ast ngroups names -> matcher, prefix, required char
     make-searcher          ; matcher ngroups -> (text start) -> (cons end groups) | #f
     resolve-group-index    ; names group -> index or #f
     resolve-backrefs
     literal-prefix
+    leading-anchor
+    catastrophe-free?
+    required-char
+    make-bmh-table
     )
   (import (rnrs (6)) (only (chezscheme) make-parameter) (ufo regexp ast))
 
@@ -124,7 +128,46 @@
 (define (compile-ast ast ngroups names)
   (let ((ast (resolve-backrefs ast names ngroups)))
     (values (compile-node ast)
-            (literal-prefix ast))))
+            (literal-prefix ast)
+            (and (not (catastrophe-free? ast))
+                 (required-char ast)))))
+
+;; Conservative check: unbounded repetitions only scan a single char/class,
+;; or are bounded, so no nested unbounded backtracking is possible.
+(define (catastrophe-free? node)
+  (case (car node)
+    (($epsilon $char $any $class $anchor $backref) #t)
+    (($seq $alt) (for-all catastrophe-free? (cdr node)))
+    (($group $look) (catastrophe-free? (cadr node)))
+    (($rep)
+     (let ((max (cadddr node)))
+       (and (catastrophe-free? (cadr node))
+            (or max
+                (memq (caadr node) '($char $class))))))
+    (else #f)))
+
+(define (required-char node)
+  (case (car node)
+    (($char) (cadr node))
+    (($group) (required-char (cadr node)))
+    (($seq)
+     (let loop ((nodes (cdr node)) (found #f))
+       (if (null? nodes)
+           found
+           (loop (cdr nodes)
+                 (or (required-char (car nodes)) found)))))
+    (($rep)
+     (and (> (caddr node) 0)
+          (required-char (cadr node))))
+    (else #f)))
+
+(define (leading-anchor ast)
+  (let ((node (if (and (eq? (car ast) '$seq) (pair? (cdr ast)))
+                  (cadr ast)
+                  ast)))
+    (and (eq? (car node) '$anchor)
+         (memq (cadr node) '(bol bos))
+         (cadr node))))
 
 ;; Extract a required literal prefix (the run of $char nodes at the
 ;; start of the pattern, ignoring leading zero-width assertions).
@@ -343,15 +386,51 @@
 ;;; Search driver
 ;;; ------------------------------------------------------------------
 
-(define (make-searcher matcher ngroups . maybe-prefix)
-  (let ((prefix (if (null? maybe-prefix) #f (car maybe-prefix))))
+(define (text-contains-char? text start end c)
+  (let loop ((i start))
+    (and (< i end)
+         (or (char=? (string-ref text i) c)
+             (loop (+ i 1))))))
+
+(define (make-searcher matcher ngroups . maybe-options)
+  (let* ((prefix (if (null? maybe-options) #f (car maybe-options)))
+        (anchor (if (or (null? maybe-options) (null? (cdr maybe-options)))
+                    #f
+                    (cadr maybe-options)))
+        (required (if (or (null? maybe-options)
+                          (null? (cdr maybe-options))
+                          (null? (cddr maybe-options)))
+                      #f
+                      (caddr maybe-options)))
+        (shifts (and prefix (make-bmh-table prefix))))
     (lambda (text start)
       (regexp-backtrack-counter 0)
       (let ((len (string-length text))
             (start (max 0 start)))
-        (if (and prefix (positive? (string-length prefix)))
-            (search-with-prefix matcher ngroups text start len prefix)
-            (search-plain matcher ngroups text start len))))))
+        (cond
+          ((and required
+                (not (text-contains-char? text start len required)))
+           #f)
+          ((eq? anchor 'bos)
+           (and (zero? start) (try-at matcher text 0 ngroups)))
+          ((and prefix (positive? (string-length prefix)))
+           (search-with-prefix matcher ngroups text start len prefix anchor shifts))
+          ((eq? anchor 'bol)
+           (search-bol matcher ngroups text start len))
+          (else
+           (search-plain matcher ngroups text start len)))))))
+
+(define (bol-at? text pos)
+  (or (zero? pos)
+      (char=? #\newline (string-ref text (- pos 1)))))
+
+(define (search-bol matcher ngroups text start len)
+  (let loop ((pos start))
+    (cond ((> pos len) #f)
+          ((bol-at? text pos)
+           (or (try-at matcher text pos ngroups)
+               (loop (+ pos 1))))
+          (else (loop (+ pos 1))))))
 
 (define (try-at matcher text pos ngroups)
   (let ((r (matcher text pos (make-vector ngroups #f)
@@ -377,17 +456,53 @@
         (and (char=? (string-ref text (+ pos i)) (string-ref prefix i))
              (loop (+ i 1))))))
 
-(define (search-with-prefix matcher ngroups text start len prefix)
-  (let ((plen (string-length prefix))
-        (c0 (string-ref prefix 0)))
+(define (make-bmh-table prefix)
+  (let ((plen (string-length prefix)))
+    (and (>= plen 4)
+         (let ((table (make-vector 256 plen)))
+           (let loop ((i 0))
+             (when (< i (- plen 1))
+               (let ((ci (char->integer (string-ref prefix i))))
+                 (when (< ci 256)
+                   (vector-set! table ci (- plen 1 i))))
+             (loop (+ i 1))))
+           table))))
+
+(define (search-with-prefix-bmh matcher ngroups text start len prefix anchor shifts)
+  (let* ((plen (string-length prefix))
+         (last-c (string-ref prefix (- plen 1))))
     (let scan ((q start))
-      (cond ((>= q len) #f)
-            ((char=? (string-ref text q) c0)
-             (if (and (<= (+ q plen) len)
-                      (prefix-match? text q prefix plen))
-                 (let ((r (try-at matcher text q ngroups)))
-                   (or r (scan (+ q 1))))
-                 (scan (+ q 1))))
-            (else (scan (+ q 1)))))))
+      (let ((last (+ q plen -1)))
+        (if (>= last len)
+            #f
+            (let* ((ci (char->integer (string-ref text last)))
+                   (skip (if (< ci 256) (vector-ref shifts ci) plen)))
+              (if (and (char=? (string-ref text last) last-c)
+                       (or (not (eq? anchor 'bol)) (bol-at? text q))
+                       (prefix-match? text q prefix plen))
+                  (let ((r (try-at matcher text q ngroups)))
+                    (or r (scan (+ q skip))))
+                  (scan (+ q skip)))))))))
+
+(define (search-with-prefix matcher ngroups text start len prefix . maybe-options)
+  (let ((anchor (and (pair? maybe-options) (car maybe-options)))
+        (shifts (and (pair? maybe-options)
+                     (pair? (cdr maybe-options))
+                     (cadr maybe-options))))
+    (if shifts
+        (search-with-prefix-bmh
+         matcher ngroups text start len prefix anchor shifts)
+        (let ((plen (string-length prefix))
+              (c0 (string-ref prefix 0)))
+          (let scan ((q start))
+            (cond ((>= q len) #f)
+                  ((char=? (string-ref text q) c0)
+                   (if (and (or (not (eq? anchor 'bol)) (bol-at? text q))
+                            (<= (+ q plen) len)
+                            (prefix-match? text q prefix plen))
+                       (let ((r (try-at matcher text q ngroups)))
+                         (or r (scan (+ q 1))))
+                       (scan (+ q 1))))
+                  (else (scan (+ q 1)))))))))
 
 )

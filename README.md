@@ -28,6 +28,8 @@ Both compile to the same AST and share one matching engine.
 * backtracking is bounded by the `regexp-backtrack-limit` parameter
   (default 10 000 000 steps; `#f` disables) to guard against catastrophic
   backtracking
+* anchor-aware candidate search, BMH skipping for literal prefixes of four
+  or more characters, and conservative required-character prechecks
 
 ## Requirements
 
@@ -136,7 +138,7 @@ backtrack step counter entirely.
 sh run-tests.sh   # runtime, macro, and generated differential suites
 ```
 
-The Scheme suites currently contain 231 runtime tests, 536 macro tests,
+The Scheme suites currently contain 233 runtime tests, 567 macro tests,
 and 4855 generated differential assertions. The generated cases use four
 fixed seeds; regenerate them after intentionally changing the generator:
 
@@ -160,7 +162,10 @@ PCRE2_LIBRARY=/path/to/libpcre2-8.so.0 python3 tests/test_pcre2_differential.py
 * backreferences to groups *inside* a negative lookahead can never match
   (the negative branch never captures)
 * the engine is backtracking-based: worst-case time is exponential in pathological
-  patterns, mitigated by the `regexp-backtrack-limit` parameter
+  patterns, mitigated by required-character prechecks and the
+  `regexp-backtrack-limit` parameter
+* BMH literal skipping is heuristic and does not change worst-case matching
+  complexity
 * in `regexp-split`, zero-length matches are not treated as delimiters
 
 ## SRE syntax summary

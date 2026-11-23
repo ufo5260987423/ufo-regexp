@@ -37,7 +37,7 @@ static void bench(const char *name, thunk_t t, int rounds) {
 
 static pcre2_code *compile(const char *pat) {
     int err; PCRE2_SIZE erroff;
-    pcre2_code *re = pcre2_compile((PCRE2_SPTR)pat, PCRE2_ZERO_TERMINATED, 0,
+    pcre2_code *re = pcre2_compile((PCRE2_SPTR)pat, PCRE2_ZERO_TERMINATED, PCRE2_MULTILINE,
                                    &err, &erroff, NULL);
     if (!re) {
         fprintf(stderr, "compile failed: %s at %zu\n", pat, (size_t)erroff);
