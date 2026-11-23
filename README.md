@@ -30,6 +30,8 @@ Both compile to the same AST and share one matching engine.
   backtracking
 * anchor-aware candidate search, BMH skipping for literal prefixes of four
   or more characters, and conservative required-character prechecks
+* both engines fuse character repetitions with literal terminators; greedy
+  repetitions with a disjoint terminator first char avoid backtracking
 
 ## Requirements
 

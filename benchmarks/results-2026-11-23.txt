@@ -16,7 +16,7 @@ CPU 系列：                               6
 座：                                     1
 步进：                                   10
 Microcode version:                       0xf6
-CPU(s) scaling MHz:                      90%
+CPU(s) scaling MHz:                      93%
 CPU 最大 MHz：                           4000.0000
 CPU 最小 MHz：                           400.0000
 BogoMIPS：                               3999.93
@@ -51,175 +51,211 @@ Vulnerability Vmscape:                   Mitigation; IBPB before exit to userspa
 10.4.1
 + for i in 1 2 3
 + scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-static.sps
-runtime lit-search 	6.666666666666672e-5
-macro   lit-search 	3.333333333333244e-5
-runtime lit-anchor 	3.333333333333336e-5
-macro   lit-anchor 	3.333333333333336e-5
-runtime \d+ fold   	0.0014999999999999994
-macro   \d+ fold   	3.3333333333333365e-4
-runtime [a-z]+ fold	0.003400000000000001
-macro   [a-z]+ fold	7.666666666666655e-4
-runtime email scan 	0.008566666666666665
-macro   email scan 	0.0014000000000000013
-runtime email fold 	0.010266666666666669
-macro   email fold 	0.0017333333333333348
-runtime email read 	0.01046666666666667
-macro   email read 	0.0017333333333333274
-runtime backref    	4.3333333333333e-4
-macro   backref    	1.3333333333333345e-4
-runtime lookahead  	1.0000000000000379e-4
-macro   lookahead  	6.666666666666672e-5
-+ for i in 1 2 3
-+ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-static.sps
-runtime lit-search 	3.333333333333336e-5
+runtime lit-search 	6.66666666666658e-5
 macro   lit-search 	3.333333333333336e-5
 runtime lit-anchor 	3.333333333333336e-5
 macro   lit-anchor 	3.333333333333336e-5
-runtime \d+ fold   	0.0015666666666666663
-macro   \d+ fold   	3.66666666666667e-4
+runtime \d+ fold   	0.001533333333333333
+macro   \d+ fold   	3.3333333333333365e-4
 runtime [a-z]+ fold	0.003633333333333333
-macro   [a-z]+ fold	8.666666666666674e-4
-runtime email scan 	0.009200000000000002
-macro   email scan 	0.0016000000000000014
-runtime email fold 	0.011233333333333333
-macro   email fold 	0.001899999999999998
-runtime email read 	0.011166666666666665
-macro   email read 	0.001933333333333335
-runtime backref    	4.666666666666671e-4
-macro   backref    	1.666666666666631e-4
-runtime lookahead  	1.0000000000000379e-4
+macro   [a-z]+ fold	7.666666666666673e-4
+runtime email scan 	0.0031000000000000008
+macro   email scan 	0.0015666666666666643
+runtime email fold 	0.0035999999999999995
+macro   email fold 	0.0017333333333333348
+runtime email read 	0.0041
+macro   email read 	0.0019333333333333314
+runtime backref    	3.3333333333333365e-4
+macro   backref    	1.6666666666666682e-4
+runtime lookahead  	1.0000000000000009e-4
+macro   lookahead  	1.0000000000000009e-4
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-static.sps
+runtime lit-search 	6.666666666666672e-5
+macro   lit-search 	6.666666666666672e-5
+runtime lit-anchor 	6.666666666666672e-5
+macro   lit-anchor 	6.666666666666672e-5
+runtime \d+ fold   	0.0020666666666666667
+macro   \d+ fold   	3.66666666666667e-4
+runtime [a-z]+ fold	0.0037666666666666664
+macro   [a-z]+ fold	9.666666666666675e-4
+runtime email scan 	0.0035666666666666663
+macro   email scan 	0.0015999999999999977
+runtime email fold 	0.004
+macro   email fold 	0.0018666666666666684
+runtime email read 	0.004199999999999996
+macro   email read 	0.0018666666666666684
+runtime backref    	2.9999999999999656e-4
+macro   backref    	1.666666666666705e-4
+runtime lookahead  	1.3333333333333345e-4
 macro   lookahead  	9.999999999999639e-5
 + for i in 1 2 3
 + scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-static.sps
 runtime lit-search 	6.666666666666672e-5
 macro   lit-search 	3.333333333333336e-5
-runtime lit-anchor 	6.666666666666672e-5
-macro   lit-anchor 	3.333333333333336e-5
-runtime \d+ fold   	0.0015666666666666663
-macro   \d+ fold   	3.3333333333333365e-4
-runtime [a-z]+ fold	0.003633333333333333
-macro   [a-z]+ fold	9.000000000000008e-4
-runtime email scan 	0.009466666666666668
-macro   email scan 	0.0016666666666666644
-runtime email fold 	0.010399999999999998
-macro   email fold 	0.0018000000000000017
-runtime email read 	0.010099999999999998
-macro   email read 	0.0017333333333333348
-runtime backref    	4.3333333333333743e-4
-macro   backref    	1.3333333333333345e-4
-runtime lookahead  	9.999999999999639e-5
-macro   lookahead  	6.666666666666672e-5
+runtime lit-anchor 	3.333333333333336e-5
+macro   lit-anchor 	6.666666666666672e-5
+runtime \d+ fold   	0.0016999999999999997
+macro   \d+ fold   	3.66666666666667e-4
+runtime [a-z]+ fold	0.003466666666666666
+macro   [a-z]+ fold	8.33333333333334e-4
+runtime email scan 	0.003499999999999999
+macro   email scan 	0.0016000000000000014
+runtime email fold 	0.003933333333333333
+macro   email fold 	0.0019333333333333314
+runtime email read 	0.003933333333333333
+macro   email read 	0.001833333333333335
+runtime backref    	3.3333333333333365e-4
+macro   backref    	1.666666666666705e-4
+runtime lookahead  	1.3333333333333345e-4
+macro   lookahead  	9.999999999999639e-5
 + for i in 1 2 3
 + scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench.sps
-lit-anchor	3.333333333333336e-5
-lit-search	6.666666666666672e-5
-cls-digits	0.001733333333333333
-cls-words	0.0035000000000000005
-group-extract	0.0106
+lit-anchor	6.666666666666672e-5
+lit-search	3.333333333333336e-5
+cls-digits	0.0015999999999999996
+cls-words	0.0033333333333333335
+group-extract	0.0035999999999999995
 quant-nested-match	0.0
 quant-nested-big	3.333333333333336e-5
 look-ahead	1.0000000000000009e-4
-backref	5.333333333333338e-4
-backref-anchored	0.0
-cat-backtrack	0.0
-+ for i in 1 2 3
-+ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench.sps
-lit-anchor	3.333333333333336e-5
-lit-search	6.666666666666672e-5
-cls-digits	0.0018000000000000006
-cls-words	0.0035000000000000014
-group-extract	0.010666666666666668
-quant-nested-match	3.333333333333336e-5
-quant-nested-big	0.0
-look-ahead	1.0000000000000009e-4
-backref	4.6666666666666336e-4
+backref	3.0000000000000024e-4
 backref-anchored	0.0
 cat-backtrack	0.0
 + for i in 1 2 3
 + scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench.sps
 lit-anchor	3.333333333333336e-5
 lit-search	3.333333333333336e-5
-cls-digits	0.0017666666666666664
-cls-words	0.003466666666666667
-group-extract	0.010266666666666667
+cls-digits	0.0017000000000000006
+cls-words	0.0035999999999999995
+group-extract	0.0041333333333333335
+quant-nested-match	0.0
+quant-nested-big	0.0
+look-ahead	1.0000000000000009e-4
+backref	3.3333333333333365e-4
+backref-anchored	0.0
+cat-backtrack	0.0
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench.sps
+lit-anchor	3.333333333333336e-5
+lit-search	6.666666666666672e-5
+cls-digits	0.0016333333333333339
+cls-words	0.0037333333333333337
+group-extract	0.004066666666666666
 quant-nested-match	0.0
 quant-nested-big	3.333333333333336e-5
-look-ahead	1.3333333333333345e-4
-backref	4.666666666666671e-4
+look-ahead	1.0000000000000009e-4
+backref	2.666666666666669e-4
 backref-anchored	0.0
 cat-backtrack	0.0
 + for i in 1 2 3
 + scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-literal.sps
 runtime needle	6.0000000000000056e-5
-macro needle	4.3333333333333375e-5
-naive needle	1.5333333333333328e-4
-runtime long	2.3333333333333353e-5
-macro long	2.000000000000002e-5
-naive long	1.5333333333333328e-4
-runtime no-match	1.2666666666666658e-4
-macro no-match	8.333333333333341e-5
-naive no-match	3.1333333333333343e-4
+macro needle	3.66666666666667e-5
+naive needle	1.366666666666666e-4
+runtime long	2.666666666666669e-5
+macro long	1.666666666666668e-5
+naive long	1.2999999999999993e-4
+runtime no-match	1.2000000000000011e-4
+macro no-match	7.666666666666655e-5
+naive no-match	2.7000000000000006e-4
+runtime repetitive	3.666666666666666e-4
+macro repetitive	2.200000000000002e-4
+naive repetitive	7.466666666666666e-4
 + for i in 1 2 3
 + scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-literal.sps
-runtime needle	5.999999999999996e-5
-macro needle	4.3333333333333375e-5
+runtime needle	6.333333333333329e-5
+macro needle	4.000000000000004e-5
 naive needle	1.466666666666666e-4
 runtime long	2.3333333333333353e-5
-macro long	2.000000000000002e-5
-naive long	1.5333333333333328e-4
-runtime no-match	1.1999999999999992e-4
-macro no-match	8.333333333333341e-5
-naive no-match	3.033333333333334e-4
+macro long	1.666666666666668e-5
+naive long	1.3999999999999993e-4
+runtime no-match	1.2333333333333345e-4
+macro no-match	7.666666666666655e-5
+naive no-match	2.7000000000000006e-4
+runtime repetitive	3.566666666666666e-4
+macro repetitive	2.2333333333333352e-4
+naive repetitive	7.499999999999999e-4
 + for i in 1 2 3
 + scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-literal.sps
-runtime needle	6.0000000000000056e-5
-macro needle	4.3333333333333375e-5
-naive needle	1.566666666666666e-4
+runtime needle	6.333333333333339e-5
+macro needle	4.000000000000004e-5
+naive needle	1.4999999999999996e-4
 runtime long	2.3333333333333353e-5
-macro long	1.9999999999999832e-5
-naive long	1.566666666666668e-4
+macro long	2.000000000000002e-5
+naive long	1.3999999999999993e-4
 runtime no-match	1.3333333333333326e-4
-macro no-match	8.666666666666675e-5
-naive no-match	3.0666666666666673e-4
+macro no-match	8.000000000000007e-5
+naive no-match	2.833333333333334e-4
+runtime repetitive	3.733333333333333e-4
+macro repetitive	2.266666666666665e-4
+naive repetitive	7.7e-4
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-dynamic.sps
+runtime scan      	0.0032000000000000006
+rx fallback scan  	0.00379
+macro scan        	0.0016300000000000004
+runtime groups    	0.0038900000000000002
+precompiled groups	0.003680000000000001
+rx fallback groups	0.003699999999999999
+macro groups      	0.0018999999999999996
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-dynamic.sps
+runtime scan      	0.00374
+rx fallback scan  	0.003709999999999999
+macro scan        	0.0017999999999999993
+runtime groups    	0.004709999999999999
+precompiled groups	0.004430000000000001
+rx fallback groups	0.004380000000000002
+macro groups      	0.0023199999999999974
++ for i in 1 2 3
++ scheme --optimize-level 3 --libdirs /home/ufo/Documents/workspace/ufo-regexp/.akku/lib::/home/ufo/Documents/workspace/ufo-regexp/.akku/libobj:. --script benchmarks/bench-dynamic.sps
+runtime scan      	0.0036
+rx fallback scan  	0.004030000000000001
+macro scan        	0.0016800000000000016
+runtime groups    	0.0041199999999999995
+precompiled groups	0.004129999999999998
+rx fallback groups	0.00411
+macro groups      	0.0020199999999999997
 + ./benchmarks/bench-pcre2
-lit-anchor	0.000002
+lit-anchor	0.000003
 lit-search	0.000002
-cls-digits	0.000711
-cls-words	0.001623
-group-extract	0.000407
+cls-digits	0.000852
+cls-words	0.002016
+group-extract	0.000510
 quant-nested-match	0.000001
-quant-nested-big	0.000001
-look-ahead	0.000301
-backref	0.000227
+quant-nested-big	0.000002
+look-ahead	0.000374
+backref	0.000291
 backref-anchored	0.000000
 cat-backtrack	0.000000
 + python3 --version
 Python 3.13.18
 + python3 benchmarks/bench.py
-lit-anchor	0.000832
-lit-search	0.000018
-cls-digits	0.002562
-cls-words	0.006535
-group-extract	0.001157
+lit-anchor	0.000919
+lit-search	0.000019
+cls-digits	0.002592
+cls-words	0.006382
+group-extract	0.001160
 quant-nested-match	0.000001
 quant-nested-big	0.000002
-look-ahead	0.000824
-backref	0.000707
+look-ahead	0.000821
+backref	0.000708
 backref-anchored	0.000001
-cat-backtrack	0.187583
+cat-backtrack	0.185308
 + java -version
 openjdk version "1.8.0_504"
 OpenJDK Runtime Environment (build 1.8.0_504-01)
 OpenJDK 64-Bit Server VM (build 25.504-b01, mixed mode)
 + java -cp benchmarks Bench
-lit-anchor	0.000560
-lit-search	0.000067
-cls-digits	0.000607
-cls-words	0.002153
-group-extract	0.000627
-quant-nested-match	0.000015
-quant-nested-big	0.000023
-look-ahead	0.000249
-backref	0.000275
-backref-anchored	0.000004
-cat-backtrack	0.139154
+lit-anchor	0.000519
+lit-search	0.000064
+cls-digits	0.000545
+cls-words	0.001807
+group-extract	0.000566
+quant-nested-match	0.000028
+quant-nested-big	0.000021
+look-ahead	0.000220
+backref	0.000252
+backref-anchored	0.000003
+cat-backtrack	0.133226

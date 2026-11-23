@@ -274,16 +274,131 @@
     (else
      (assertion-violation 'compile-node "unknown AST node" node))))
 
+(define (rep-scannable? node)
+  (and (eq? (car node) '$rep)
+       (memq (caadr node) '($char $class))))
+
+(define (take-literal nodes)
+  (let loop ((nodes nodes) (chars '()))
+    (if (and (pair? nodes) (eq? (caar nodes) '$char))
+        (loop (cdr nodes) (cons (cadar nodes) chars))
+        (values (list->string (reverse chars)) nodes))))
+
+(define (literal-match? text pos literal)
+  (let ((len (string-length text))
+        (n (string-length literal)))
+    (let loop ((i 0))
+      (if (= i n)
+          #t
+          (begin
+            (tick!)
+            (and (< (+ pos i) len)
+                 (char=? (string-ref text (+ pos i))
+                         (string-ref literal i))
+                 (loop (+ i 1))))))))
+
+(define (compile-rep-then-literal rep literal rest . maybe-finish)
+  (let* ((sub (cadr rep))
+         (min (caddr rep))
+         (max (cadddr rep))
+         (greedy (car (cddddr rep)))
+         (n (string-length literal))
+         (tc (string-ref literal 0))
+         (cs (if (eq? (car sub) '$char)
+                 (charset-of-char (cadr sub))
+                 (cadr sub)))
+         (possessive? (and greedy (not (charset-contains? cs tc))))
+         (finish (and (pair? maybe-finish) (car maybe-finish))))
+    (define (scan-end text pos)
+      (let ((limit (and max (+ pos max))))
+        (let scan ((j pos))
+          (if (and (< j (string-length text))
+                   (or (not limit) (< j limit))
+                   (charset-contains? cs (string-ref text j)))
+              (begin (tick!) (scan (+ j 1)))
+              j))))
+    (define (continue text start q groups succ fk)
+      (cond (finish (finish text start q groups succ fk))
+            (rest (rest text (+ q n) groups succ fk))
+            (else (succ (+ q n) groups fk))))
+    (cond
+      (possessive?
+       (lambda (text pos groups succ fk)
+         (let* ((pend (scan-end text pos))
+                (q (if (and max (< (+ pos max) pend)) (+ pos max) pend)))
+           (cond ((< q (+ pos min)) (fk))
+                 ((literal-match? text q literal)
+                  (continue text pos q groups succ fk))
+                 (else (fk))))))
+      (greedy
+       (lambda (text pos groups succ fk)
+         (let ((pend (scan-end text pos)))
+           (let loop ((q (if (and max (< (+ pos max) pend)) (+ pos max) pend)))
+             (cond ((< q (+ pos min)) (fk))
+                   ((literal-match? text q literal)
+                    (continue text pos q groups succ
+                              (lambda () (loop (- q 1)))))
+                   (else (loop (- q 1))))))))
+      (else
+       (lambda (text pos groups succ fk)
+         (let ((pend (scan-end text pos)))
+           (let loop ((q (+ pos min)))
+             (cond ((or (> q pend)
+                        (and max (> q (+ pos max))))
+                    (fk))
+                   ((literal-match? text q literal)
+                    (continue text pos q groups succ
+                              (lambda () (loop (+ q 1)))))
+                   (else (loop (+ q 1)))))))))))
+
+(define (group-rep-scannable? node)
+  (and (eq? (car node) '$group)
+       (let ((body (cadr node)))
+         (and (eq? (car body) '$rep)
+              (memq (caadr body) '($char $class))))))
+
+(define (compile-group-rep-then-literal group literal rest-nodes)
+  (let* ((rep (cadr group))
+         (idx (caddr group))
+         (n (string-length literal))
+         (rest (and (pair? rest-nodes) (compile-seq rest-nodes)))
+         (finish
+          (lambda (text start q groups succ fk)
+            (let ((old (vector-ref groups idx)))
+              (vector-set! groups idx (cons start q))
+              (if rest
+                  (rest text (+ q n) groups succ
+                        (lambda ()
+                          (vector-set! groups idx old)
+                          (fk)))
+                  (succ (+ q n) groups
+                        (lambda ()
+                          (vector-set! groups idx old)
+                          (fk))))))))
+    (compile-rep-then-literal rep literal #f finish)))
+
 (define (compile-seq nodes)
-  (if (null? (cdr nodes))
-      (compile-node (car nodes))
-      (let ((ma (compile-node (car nodes)))
-            (rest (compile-seq (cdr nodes))))
-        (lambda (text pos groups succ fk)
-          (ma text pos groups
-              (lambda (pos2 groups2 fk2)
-                (rest text pos2 groups2 succ fk2))
-              fk)))))
+  (cond
+    ((null? (cdr nodes))
+     (compile-node (car nodes)))
+    ((and (group-rep-scannable? (car nodes))
+          (eq? (caadr nodes) '$char))
+     (let-values (((literal rest-nodes) (take-literal (cdr nodes))))
+       (compile-group-rep-then-literal (car nodes) literal rest-nodes)))
+    ((and (rep-scannable? (car nodes))
+          (eq? (caadr nodes) '$char))
+     (let-values (((literal rest-nodes) (take-literal (cdr nodes))))
+       (compile-rep-then-literal
+        (car nodes) literal
+        (and (pair? rest-nodes) (compile-seq rest-nodes)))))
+    (else
+     (let ((ma (compile-node (car nodes)))
+           (rest (compile-seq (cdr nodes))))
+       (lambda (text pos groups succ fk)
+         (ma text pos groups
+             (lambda (pos2 groups2 fk2)
+               (rest text pos2 groups2 succ fk2))
+             fk))))))
 
 (define (compile-alt nodes)
   (if (null? (cdr nodes))
