@@ -112,8 +112,8 @@ its ordinary scans currently cost about 2.5–3 times the default engine.
 
 ## Compile-time macros (faster)
 
-`(ufo regexp static)` provides `rx-match` / `rx-match?` / `rx-fold`:
-when the pattern is a literal (string or quoted SRE), specialized
+`(ufo regexp static)` provides `rx-match` / `rx-match?` / `rx-fold` /
+`rx-count`: when the pattern is a literal (string or quoted SRE), specialized
 matcher code is generated at macro-expansion time (character classes
 become 256-entry bitmaps, quantifiers become tight scan loops). This is
 typically 3-5x faster than the runtime engine on scan-heavy patterns;
@@ -124,6 +124,7 @@ to the runtime engine.
 (import (rnrs (6)) (ufo regexp static))
 
 (rx-fold "\\d+" (lambda (m n) (+ n 1)) 0 "a1b22c333")  ; compiled at expansion time
+(rx-count "\\d+" "a1b22c333")                           ; => 3, no match objects
 (rx-match? pat-var text)                                ; variable pattern: runtime
 ```
 
@@ -135,6 +136,10 @@ to the runtime engine.
 ;; named compiled pattern (searcher procedure)
 (define-rx digits "\\d+")
 (digits "call 12-34" 0)        ; => (7 . #((5 . 7) #f))
+
+;; compiled regexp object, compatible with the ordinary regexp API
+(define-static-regexp email-re "([a-z]+)@([a-z]+\\.com)")
+(regexp-match-submatch (regexp-match email-re "a@b.com") 1) ; => "a"
 
 ;; replacement / split, templates parsed at expansion time
 (rx-replace-all "([a-z]+)@([a-z]+)" "a@b c@d" "\\2.\\1")
@@ -160,8 +165,10 @@ that only enters the continuation where the whole terminator matches;
 greedy repetitions with a disjoint terminator first char avoid backtracking;
 alternations with disjoint first-char sets compile to a dispatch;
 consecutive literal chars fuse into one multi-character check;
-patterns provably free of nested unbounded repetition omit the
-backtrack step counter entirely.
+boolean and count calls use result-only or span-only searchers without match
+object finalization; lexer rules use per-character bitmasks to skip impossible
+rules while preserving priority; patterns provably free of nested unbounded
+repetition omit the backtrack step counter entirely.
 
 ## Running the tests
 
@@ -169,9 +176,9 @@ backtrack step counter entirely.
 sh run-tests.sh   # runtime, macro, and generated differential suites
 ```
 
-The Scheme suites currently contain 239 runtime tests, 617 macro tests,
+The Scheme suites currently contain 239 runtime tests, 636 macro tests,
 4855 generated differential assertions, and 7532 optional-NFA assertions
-(13243 in total). The generated cases use four fixed seeds; regenerate them
+(13262 in total). The generated cases use four fixed seeds; regenerate them
 after intentionally changing the generator:
 
 ```sh

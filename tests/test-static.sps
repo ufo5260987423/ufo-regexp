@@ -243,7 +243,7 @@
                            '() "12 34"))))
     (map (lambda (m) (regexp-match-submatch m 1)) matches)))
 
-;; define-rx / lexer / rx composition
+;; define-rx / static objects / count / lexer / rx composition
 (test-equal "define-rx searcher"
   '(7 . #((5 . 7)))
   (let ()
@@ -258,6 +258,53 @@
       (let ((second (digits "12 34" 3)))
         (list (car first) (vector-ref (cdr first) 1)
               (car second) (vector-ref (cdr second) 1))))))
+
+(test-equal "define-static-regexp returns a compatible regexp object"
+  '(#t "user" "example.com")
+  (let ()
+    (define-static-regexp re "([a-z]+)@([a-z]+\\.com)")
+    (let ((m (regexp-match re "xx user@example.com")))
+      (list (regexp? re) (regexp-match-submatch m 1)
+            (regexp-match-submatch m 2)))))
+
+(test-equal "define-static-regexp supports named groups"
+  '("abc" (word))
+  (let ()
+    (define-static-regexp re "(?<word>[a-z]+)")
+    (let ((m (regexp-match re "abc")))
+      (list (regexp-match-submatch m 'word) (regexp-match-names m)))))
+
+(test-equal "define-static-regexp supports SRE"
+  "123"
+  (let ()
+    (define-static-regexp re '(group number (+ numeric)))
+    (regexp-match-submatch (regexp-match re "abc123") 'number)))
+
+(test-assert "define-static-regexp falls back for variable patterns"
+  (let ((pattern "[0-9]+"))
+    (let ()
+      (define-static-regexp re pattern)
+      (regexp-match? re "abc123"))))
+
+(define-syntax check-count
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ pat text)
+       #'(test-equal (format #f "rx-count ~s on ~s" 'pat 'text)
+           (regexp-fold 'pat (lambda (m n) (+ n 1)) 0 'text)
+           (rx-count 'pat 'text))))))
+
+(check-count "" "abc")
+(check-count "a*" "baa b")
+(check-count "a{0}" "ab")
+(check-count "(?=b)" "ab b")
+(check-count "(?!a)" "aba")
+(check-count "\\b" "a bb c")
+(check-count "^" "a\nb\n")
+(check-count "(a)?\\1" "ba")
+(check-count "([a-z]+)" "ab 12 cd")
+(check-count "(ab)\\1" "abab x abab")
+(check-count "🙂" "a🙂b🙂")
 
 (test-assert "lexer tokens"
   (let ()
@@ -277,6 +324,37 @@
            (lambda (t l p) (and (= t 42) (= p 8))))
          (not (next-token "???" 0)))))
 
+(test-equal "lexer dispatch preserves rule priority"
+  '(if "if" 2)
+  (let ()
+    (define-lexer next-token
+      (("if") 'if)
+      (("[a-z]+") 'word)
+      (("i") 'short))
+    (call-with-values
+        (lambda () (next-token "if" 0))
+      (lambda (token lexeme end) (list token lexeme end)))))
+
+(test-equal "lexer dispatch retains nullable rules"
+  '(empty "" 0)
+  (let ()
+    (define-lexer next-token
+      (("a*") 'empty)
+      (("b") 'b))
+    (call-with-values
+        (lambda () (next-token "b" 0))
+      (lambda (token lexeme end) (list token lexeme end)))))
+
+(test-equal "lexer dispatch handles non-ASCII text conservatively"
+  '(other "λ" 1)
+  (let ()
+    (define-lexer next-token
+      (("🙂") 'emoji)
+      ((".") 'other))
+    (call-with-values
+        (lambda () (next-token "λ" 0))
+      (lambda (token lexeme end) (list token lexeme end)))))
+
 (test-equal "rx quasiquote composition"
   #t
   (rx-match? (rx `(: ,'(: "user" "-") (+ numeric))) "user-1234"))
@@ -289,7 +367,10 @@
     (rx-match? pat text))
   (test-equal "fallback fold"
     (regexp-fold pat (lambda (m n) (+ n 1)) 0 text)
-    (rx-fold pat (lambda (m n) (+ n 1)) 0 text)))
+    (rx-fold pat (lambda (m n) (+ n 1)) 0 text))
+  (test-equal "fallback count"
+    (regexp-fold pat (lambda (m n) (+ n 1)) 0 text)
+    (rx-count pat text)))
 
 (let ((runner-fail-count (test-runner-fail-count (test-runner-get))))
   (test-end)

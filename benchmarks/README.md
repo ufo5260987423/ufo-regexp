@@ -42,6 +42,25 @@
 这些数值与上一轮同机结果属于同一噪声量级；本轮没有把运行时或宏的
 确定性 AST 直接编译保留下来，原因见下文。
 
+### 静态对象、结果裁剪与 lexer 联合分派
+
+`define-static-regexp` 在展开期生成 searcher，并构造与普通 API 兼容的
+`regexp-obj`。`rx-match?` 使用只返回终点的 boolean 后端；`rx-count` 使用
+只返回整体区间的 span 后端，不创建 match 对象或整理无用捕获。full 后端
+的生成结果保持不变。
+
+| 场景 | 对照路径 | 新路径 | 降幅 |
+|---|---:|---:|---:|
+| 邮箱计数：full `rx-fold` / `rx-count` | 1.270 ms | 1.060 ms | 约 17% |
+| 100KB 无匹配：full / boolean searcher | 0.423 ms | 0.367 ms | 约 13% |
+| 邮箱分组：`rx-fold` / 静态对象 + `regexp-fold` | 1.760 ms | 1.970 ms | 普通 API 调用开销 |
+| lexer：逐规则尝试 / 首字符位掩码分派 | 约 3.33 ms | 2.200 ms | 约 32% |
+
+静态对象的目标是复用现有 `regexp-match`、`regexp-fold`、替换等 API，不是
+消除这些通用 API 本身的调用开销。lexer 对照来自 `8703ddd` 与当前代码的
+六轮交替 A/B；位掩码只跳过首字符不可能匹配的规则，重叠规则仍按原顺序
+尝试，nullable/未知首字符集合保守地保留在所有分派中。
+
 ### 同机跨实现近似对照
 
 | 用例 | 宏 codegen | PCRE2 | Python `re` | Java `regex` |
@@ -132,7 +151,7 @@ NFA 专项有 7532 项断言，逐一比较默认引擎与 NFA 的匹配区间�
 
 ## 正确性验收与复现
 
-最终 Scheme 套件共 13243 项：239 项运行时、617 项宏、4855 项生成式差分、
+最终 Scheme 套件共 13262 项：239 项运行时、636 项宏、4855 项生成式差分、
 7532 项 NFA 专项；另有 640 组 PCRE2 外部差分，全部通过。此外，在全局启用
 `regexp-use-nfa` 后复跑同一套 4855 项生成式差分，也全部通过。
 
@@ -150,6 +169,8 @@ scheme --optimize-level 3 --libdirs "$CHEZSCHEMELIBDIRS:." \
   --script benchmarks/bench-literal.sps
 scheme --optimize-level 3 --libdirs "$CHEZSCHEMELIBDIRS:." \
   --script benchmarks/bench-nfa.sps
+scheme --optimize-level 3 --libdirs "$CHEZSCHEMELIBDIRS:." \
+  --script benchmarks/bench-api.sps
 
 ./benchmarks/bench-pcre2
 python3 benchmarks/bench.py

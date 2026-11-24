@@ -13,9 +13,9 @@
 (library (ufo regexp static)
   (export
     ;; compile-time macros
-    rx-match rx-match? rx-fold
+    rx-match rx-match? rx-fold rx-count
     rx-replace rx-replace-all rx-split
-    define-rx
+    define-rx define-static-regexp
     rx
     ;; everything from (ufo regexp), re-exported
     regexp regexp? regexp-match regexp-match?
@@ -77,21 +77,19 @@
     (syntax-case stx ()
       ((_ pat text)
        (rx-literal? (strip-quote (syntax->datum #'pat)))
-       (call-with-values
-           (lambda () (gen-searcher (strip-quote (syntax->datum #'pat))))
-         (lambda (searcher names)
-           (with-syntax ((m (datum->syntax #'rx-match? searcher))
-                         (t #'text))
-             #'(let ((mm m)) (and (mm t 0) #t))))))
+       (with-syntax ((m (datum->syntax #'rx-match?
+                          (gen-boolean-searcher
+                           (strip-quote (syntax->datum #'pat)))))
+                     (t #'text))
+         #'(let ((mm m)) (and (mm t 0) #t))))
       ((_ pat text start)
        (rx-literal? (strip-quote (syntax->datum #'pat)))
-       (call-with-values
-           (lambda () (gen-searcher (strip-quote (syntax->datum #'pat))))
-         (lambda (searcher names)
-           (with-syntax ((m (datum->syntax #'rx-match? searcher))
-                         (t #'text)
-                         (s #'start))
-             #'(let ((mm m)) (and (mm t s) #t))))))
+       (with-syntax ((m (datum->syntax #'rx-match?
+                          (gen-boolean-searcher
+                           (strip-quote (syntax->datum #'pat)))))
+                     (t #'text)
+                     (s #'start))
+         #'(let ((mm m)) (and (mm t s) #t))))
       ((_ pat text) #'(regexp-match? pat text))
       ((_ pat text start) #'(regexp-match? pat text start)))))
 
@@ -121,6 +119,28 @@
                                                     groups ns)
                                     acc)))))))))))
       ((_ pat kons knil text) #'(regexp-fold pat kons knil text)))))
+
+(define-syntax rx-count
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ pat text)
+       (rx-literal? (strip-quote (syntax->datum #'pat)))
+       (with-syntax ((m (datum->syntax #'rx-count
+                          (gen-span-searcher
+                           (strip-quote (syntax->datum #'pat)))))
+                     (t #'text))
+         #'(let ((mm m)
+                 (input t))
+             (let loop ((from 0) (count 0))
+               (let ((r (mm input from)))
+                 (if (not r)
+                     count
+                     (let ((start (car r))
+                           (end (cdr r)))
+                       (loop (if (= start end) (+ end 1) end)
+                             (+ count 1)))))))))
+      ((_ pat text)
+       #'(regexp-fold pat (lambda (m n) (+ n 1)) 0 text)))))
 
 (define-syntax rx-replace
   (lambda (stx)
@@ -173,6 +193,18 @@
            (with-syntax ((n #'name)
                          (m (datum->syntax #'define-rx searcher)))
              #'(define n m)))))
+      ((_ name pat) #'(define name (regexp pat))))))
+
+(define-syntax define-static-regexp
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ name pat)
+       (rx-literal? (strip-quote (syntax->datum #'pat)))
+       (with-syntax ((n #'name)
+                     (m (datum->syntax #'define-static-regexp
+                          (gen-regexp-object
+                           (strip-quote (syntax->datum #'pat))))))
+         #'(define n m)))
       ((_ name pat) #'(define name (regexp pat))))))
 
 ;; D: (rx `(: ,sub "suffix")) composes SRE patterns at expansion time;

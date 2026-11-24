@@ -210,3 +210,25 @@ look-ahead	0.000233
 backref	0.000267
 backref-anchored	0.000006
 cat-backtrack	0.142102
+Static API, result-mode, and lexer benchmarks (three rounds)
+rx-fold email count	0.0013099999999999995
+rx-count email	0.0013200000000000006
+static object groups	0.0021099999999999995
+rx-fold groups	0.0019199999999999994
+full boolean no-match	4.600000000000004e-4
+specialized no-match	3.9e-4
+lexer tokenize	0.0024650000000000006
+rx-fold email count	0.0011899999999999999
+rx-count email	9.899999999999998e-4
+static object groups	0.0018600000000000005
+rx-fold groups	0.0016699999999999992
+full boolean no-match	4.0666666666666667e-4
+specialized no-match	3.4999999999999994e-4
+lexer tokenize	0.0021999999999999997
+rx-fold email count	0.00127
+rx-count email	0.0010600000000000004
+static object groups	0.0019699999999999995
+rx-fold groups	0.0017600000000000005
+full boolean no-match	4.2333333333333296e-4
+specialized no-match	3.6666666666666624e-4
+lexer tokenize	0.0021950000000000003
