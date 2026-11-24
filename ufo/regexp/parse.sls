@@ -5,7 +5,9 @@
 
 (library (ufo regexp parse)
   (export parse-string)      ; string -> (values ast ngroups names)
-  (import (rnrs (6)) (ufo regexp ast))
+  (import (rnrs (6))
+          (only (srfi :13 strings) string-index)
+          (ufo regexp ast))
 
 ;;; Grammar (recursive descent):
 ;;;   alt   := seq ("|" seq)*
@@ -152,11 +154,10 @@
 
     ;; read a group name terminated by `>`; i points at `<`
     (define (read-name i)
-      (let loop ((j (+ i 1)) (chars '()))
-        (let ((c (next j)))
-          (cond ((not c) (fail "unterminated group name"))
-                ((char=? c #\>) (values (string->symbol (list->string (reverse chars))) (+ j 1)))
-                (else (loop (+ j 1) (cons c chars)))))))
+      (let ((j (string-index s #\> (+ i 1))))
+        (if j
+            (values (string->symbol (substring s (+ i 1) j)) (+ j 1))
+            (fail "unterminated group name"))))
 
     (define (expect-rparen i)
       (unless (and (next i) (char=? #\) (next i)))

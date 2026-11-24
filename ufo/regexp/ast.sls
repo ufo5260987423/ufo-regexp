@@ -21,7 +21,7 @@
     ;; predefined charsets
     cs:dot cs:digit cs:word cs:space cs:upper cs:lower cs:alpha cs:alnum
     cs:ascii cs:any)
-  (import (rnrs (6)))
+  (import (rnrs (6)) (only (srfi :1 lists) append-map))
 
 ;;; ------------------------------------------------------------------
 ;;; Conditions
@@ -156,9 +156,8 @@
 (define cs:alnum  (charset-union* (list cs:alpha cs:digit)))
 (define cs:word   (charset-union* (list cs:alnum (charset-of-char #\_))))
 (define cs:space  (charset-normalize
-                   (apply append
-                          (map charset-of-char
-                               '(#\space #\tab #\newline #\return #\x0B #\x0C)))))
+                   (append-map charset-of-char
+                               '(#\space #\tab #\newline #\return #\x0B #\x0C))))
 (define cs:ascii  (charset-range (integer->char 0) (integer->char #x7F)))
 (define cs:any    (charset-range (integer->char 0) (integer->char #x10FFFF)))
 

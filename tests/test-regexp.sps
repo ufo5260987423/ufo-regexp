@@ -271,7 +271,16 @@
     (regexp-replace "b" "aba" (lambda (m) "X")))
   (test-equal "procedure sees match" "abc<w>"
     (regexp-replace "<(\\w+)>" "abc<w>"
-      (lambda (m) (string-append "<" (regexp-match-submatch m 1) ">")))))
+      (lambda (m) (string-append "<" (regexp-match-submatch m 1) ">"))))
+  (test-equal "short named template runtime error"
+    "bad \\k<name> in template"
+    (guard (e (else (condition-message e)))
+      (regexp-replace (regexp "a") "a" "\\k")))
+  (test-equal "short named template expansion error"
+    "bad \\k<name> in template"
+    (guard (e (else (condition-message e)))
+      (expand '(regexp-replace "a" "a" "\\k")
+              (interaction-environment)))))
 
 (test-group "replace-all"
   (test-equal "all replaced" "XbXcX" (regexp-replace-all "a" "abaca" "X"))

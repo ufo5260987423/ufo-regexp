@@ -20,7 +20,11 @@
     make-bmh-table
     make-kmp-table
     search-prefix-kmp)
-  (import (rnrs (6)) (only (chezscheme) make-parameter) (ufo regexp ast))
+  (import (rnrs (6))
+          (only (chezscheme) make-parameter)
+          (only (srfi :13 strings)
+                string-concatenate-reverse string-contains)
+          (ufo regexp ast))
 
   (define regexp-backtrack-limit (make-parameter 10000000))
 
@@ -85,7 +89,7 @@
       (($seq)
        (let loop ((nodes (cdr node)) (parts '()))
          (if (null? nodes)
-             (apply string-append (reverse parts))
+             (string-concatenate-reverse parts)
              (let ((part (fixed-literal (car nodes))))
                (and part (loop (cdr nodes) (cons part parts)))))))
       (else #f)))
@@ -112,16 +116,7 @@
                        (longer-required (nonempty-string run) best))))))))
 
   (define (literal-contained? text literal)
-    (let ((len (string-length text))
-          (n (string-length literal)))
-      (let scan ((pos 0))
-        (and (<= (+ pos n) len)
-             (or (let loop ((i 0))
-                   (or (= i n)
-                       (and (char=? (string-ref text (+ pos i))
-                                    (string-ref literal i))
-                            (loop (+ i 1)))))
-                 (scan (+ pos 1)))))))
+    (and (string-contains text literal) #t))
 
   (define (required-string node)
     (case (car node)

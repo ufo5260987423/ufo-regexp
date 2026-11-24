@@ -28,7 +28,7 @@ fallback.
 ## Requirements
 
 * Chez Scheme (tested with 10.4.1; executable named `scheme`)
-* [Akku.scm](https://akkuscm.org/) for the test dependency `chez-srfi`
+* [Akku.scm](https://akkuscm.org/) for the `chez-srfi` dependency
 * Optional external differential tests: Python 3 and PCRE2 (`libpcre2-8`)
 
 ## Basic usage
@@ -162,8 +162,8 @@ tests/test_pcre2_differential.py
 sh run-tests.sh
 ```
 
-The suites contain 239 public API tests, 644 macro tests, and 4855 generated
-assertions: 5738 in total. An additional 640 generated cases are checked directly
+The suites contain 241 public API tests, 644 macro tests, and 4855 generated
+assertions: 5740 in total. An additional 640 generated cases are checked directly
 against PCRE2:
 
 ```sh

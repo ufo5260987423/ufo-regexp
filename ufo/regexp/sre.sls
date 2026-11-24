@@ -5,7 +5,10 @@
 
 (library (ufo regexp sre)
   (export sre->ast)          ; sre -> (values ast ngroups names)
-  (import (rnrs (6)) (ufo regexp ast) (ufo regexp parse))
+  (import (rnrs (6))
+          (only (srfi :1 lists) append-map)
+          (ufo regexp ast)
+          (ufo regexp parse))
 
 ;;; SRE -> AST.  Supported forms:
 ;;;   string, char                       literals
@@ -131,8 +134,8 @@
            (unless (and (= 1 (length args)) (string? (car args)))
              (fail "bad (char-set \"...\") form" form))
            ($class (charset-normalize
-                    (apply append
-                           (map charset-of-char (string->list (car args)))))))
+                    (append-map charset-of-char
+                                (string->list (car args))))))
           ((group)
            (unless (and (>= (length args) 2) (symbol? (car args)))
              (fail "bad (group name sre...) form" form))

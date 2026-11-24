@@ -15,6 +15,8 @@
     make-regexp-error make-regexp-parse-error make-regexp-backtrack-limit
     regexp-error? regexp-parse-error? regexp-backtrack-limit?)
   (import (rnrs (6))
+          (only (srfi :13 strings)
+                string-concatenate-reverse string-index)
           (for (ufo regexp cgen) expand)
           (ufo regexp ast)
           (ufo regexp engine))
@@ -232,21 +234,19 @@
                     ((char=? (string-ref tmpl (+ i 1)) #\\)
                      (loop (+ i 2) (cons #\\ chars)))
                     ((char=? (string-ref tmpl (+ i 1)) #\k)
-                     (let scan ((j (+ i 3)) (acc '()))
-                       (cond ((>= j n)
-                              (assertion-violation 'regexp-replace
-                                                   "bad \\k<name> in template" tmpl))
-                             ((char=? (string-ref tmpl j) #\>)
-                              (let* ((name (string->symbol
-                                            (list->string (reverse acc))))
-                                     (s (regexp-match-submatch m name)))
-                                (unless s
-                                  (assertion-violation
-                                   'regexp-replace "unknown group in template" name))
-                                (loop (+ j 1)
-                                      (append (reverse (string->list s)) chars))))
-                             (else (scan (+ j 1)
-                                         (cons (string-ref tmpl j) acc))))))
+                     (let ((j (and (< (+ i 3) n)
+                                   (string-index tmpl #\> (+ i 3)))))
+                       (if (not j)
+                           (assertion-violation 'regexp-replace
+                                                "bad \\k<name> in template" tmpl)
+                           (let* ((name (string->symbol
+                                         (substring tmpl (+ i 3) j)))
+                                  (s (regexp-match-submatch m name)))
+                             (unless s
+                               (assertion-violation
+                                'regexp-replace "unknown group in template" name))
+                             (loop (+ j 1)
+                                   (append (reverse (string->list s)) chars))))))
                     ((char-numeric? (string-ref tmpl (+ i 1)))
                      (let* ((idx (- (char->integer (string-ref tmpl (+ i 1))) 48))
                             (s (regexp-match-submatch m idx)))
@@ -274,8 +274,8 @@
       (let loop ((fstart 0) (from 0) (parts '()))
         (let ((m (%regexp-match-object re text from)))
           (if (not m)
-              (apply string-append
-                     (reverse (cons (substring-to-end text fstart) parts)))
+              (string-concatenate-reverse
+               (cons (substring-to-end text fstart) parts))
               (let ((ms (match-obj-start m))
                     (me (match-obj-end m)))
                 (if (= ms me)
@@ -283,10 +283,10 @@
                         (loop (+ ms 1) (+ ms 1)
                               (cons (expand-subst subst m)
                                     (cons (substring text fstart (+ ms 1)) parts)))
-                        (apply string-append
-                               (reverse (cons (expand-subst subst m)
-                                              (cons (substring text fstart ms)
-                                                    parts)))))
+                        (string-concatenate-reverse
+                         (cons (expand-subst subst m)
+                               (cons (substring text fstart ms)
+                                     parts))))
                     (loop me me
                           (cons (expand-subst subst m)
                                 (cons (substring text fstart ms) parts))))))))))

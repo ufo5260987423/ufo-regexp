@@ -46,6 +46,7 @@
           rx-literal?
           has-named-groups?)
   (import (rnrs (6))
+          (only (srfi :13 strings) string-index)
           (ufo regexp ast)
           (ufo regexp engine)
           (ufo regexp parse)
@@ -892,26 +893,25 @@
             (set! parts (cons (string (integer->char 92)) parts))
             (loop (+ i 2) '()))
            ((char=? (string-ref tmpl (+ i 1)) #\k)
-            (let scan ((j (+ i 3)) (chars '()))
-              (cond ((>= j n)
-                     (raise-regexp-parse-error "bad \\k<name> in template" tmpl))
-                    ((char=? (string-ref tmpl j) #\>)
-                     (let* ((name (string->symbol (list->string (reverse chars))))
-                            (idx (cond ((assq name names-alist) => cdr)
-                                       (else (raise-regexp-parse-error
-                                              "unknown group in template" name)))))
-                       (when (pair? maybe-mask)
-                         (vector-set! (car maybe-mask) idx #t))
-                       (flush-lit!)
-                       (set! parts
-                             (cons `(let ((g (vector-ref groups ,idx)))
-                                      (if g
-                                          (substring text (car g) (cdr g))
-                                          (assertion-violation
-                                           'rx-replace "group did not participate" ,idx)))
-                                   parts))
-                       (loop (+ j 1) '())))
-                    (else (scan (+ j 1) (cons (string-ref tmpl j) chars))))))
+            (let ((j (and (< (+ i 3) n)
+                          (string-index tmpl #\> (+ i 3)))))
+              (if (not j)
+                  (raise-regexp-parse-error "bad \\k<name> in template" tmpl)
+                  (let* ((name (string->symbol (substring tmpl (+ i 3) j)))
+                         (idx (cond ((assq name names-alist) => cdr)
+                                    (else (raise-regexp-parse-error
+                                           "unknown group in template" name)))))
+                    (when (pair? maybe-mask)
+                      (vector-set! (car maybe-mask) idx #t))
+                    (flush-lit!)
+                    (set! parts
+                          (cons `(let ((g (vector-ref groups ,idx)))
+                                   (if g
+                                       (substring text (car g) (cdr g))
+                                       (assertion-violation
+                                        'rx-replace "group did not participate" ,idx)))
+                                parts))
+                    (loop (+ j 1) '())))))
            ((char-numeric? (string-ref tmpl (+ i 1)))
             (let ((idx (- (char->integer (string-ref tmpl (+ i 1))) 48)))
               (when (pair? maybe-mask)
@@ -988,8 +988,8 @@
                (let loop ((fstart 0) (from 0) (parts '()))
                  (let ((r (mm text from)))
                    (if (not r)
-                       (apply string-append
-                              (reverse (cons (substring text fstart tlen) parts)))
+                       (string-concatenate-reverse
+                        (cons (substring text fstart tlen) parts))
                        (let* ,(replacement-bindings full? 'r subst)
                          (if (= ms me)
                              (if (< ms tlen)
@@ -997,10 +997,10 @@
                                        (cons subst
                                              (cons (substring text fstart (+ ms 1))
                                                    parts)))
-                                 (apply string-append
-                                        (reverse (cons subst
-                                                       (cons (substring text fstart ms)
-                                                             parts)))))
+                                 (string-concatenate-reverse
+                                  (cons subst
+                                        (cons (substring text fstart ms)
+                                              parts))))
                              (loop me me
                                    (cons subst
                                          (cons (substring text fstart ms)
