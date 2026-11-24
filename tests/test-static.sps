@@ -207,6 +207,34 @@
   (parameterize ((regexp-backtrack-limit 1))
     (rx-match? "(?:(x+x+)+needle|z+needle)" "zzzneedl")))
 
+(let ((misses (apply string-append (make-list 40 "a0c"))))
+  (test-assert "macro adaptive required string rejects absent suffix"
+    (not (rx-match? "a+[0-9]+b" misses)))
+  (test-equal "macro adaptive required string resumes after a successful check"
+    '(120 123)
+    (let ((m (rx-match "a+[0-9]+b" (string-append misses "a0b"))))
+      (list (regexp-match-start m) (regexp-match-end m))))
+  (test-assert "public adaptive required string rejects absent suffix"
+    (not (regexp-match? "a+[0-9]+b" misses))))
+
+(test-equal "rx-fold unused match preserves backreferences" 2
+  (rx-fold "(a)\\1" (lambda (m n) (+ n 1)) 0 "aa aa"))
+(test-equal "rx-fold unused match counts empty matches" 3
+  (rx-fold "" (lambda (m n) (+ n 1)) 0 "ab"))
+
+(test-equal "cross-group possessive repetition preserves captures"
+  '("user" "example")
+  (let ((m (rx-match "^([a-z]+)@([a-z]+)\\.com$" "user@example.com")))
+    (list (regexp-match-submatch m 1) (regexp-match-submatch m 2))))
+(test-equal "cross-group possessive repetition preserves backreferences"
+  "abc"
+  (let ((m (rx-match "^([a-z]+)@\\1$" "abc@abc")))
+    (regexp-match-submatch m 1)))
+(test-equal "cross-group possessive repetition restores captures on failure"
+  '(#f "abc")
+  (let ((m (rx-match "^(?:([a-z]+)@x|([a-z]+)@y)$" "abc@y")))
+    (list (regexp-match-submatch m 1) (regexp-match-submatch m 2))))
+
 ;; replace / replace-all / split equivalence between public macro APIs
 (define-syntax check-replace
   (lambda (stx)

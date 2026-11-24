@@ -291,7 +291,13 @@
   (test-equal "no match" "hello" (regexp-replace-all "z" "hello" "Z"))
   (test-equal "procedure all" "a*b*c*"
     (regexp-replace-all "\\d" "a1b2c3"
-      (lambda (m) "*"))))
+      (lambda (m) "*")))
+  (test-equal "object all replaced" "XbXcX"
+    (let ((re (regexp "a")))
+      (regexp-replace-all re "abaca" "X")))
+  (test-equal "object empty match positions" "a|b||"
+    (let ((re (regexp "")))
+      (regexp-replace-all re "ab" "|"))))
 
 (test-group "split"
   (test-equal "basic split" '("a" "b" "c") (regexp-split "," "a,b,c"))
@@ -316,7 +322,11 @@
                           '()
                           "12-34-56")))
   (test-equal "fold with no matches" '()
-    (regexp-fold "\\d" cons '() "abc")))
+    (regexp-fold "\\d" cons '() "abc"))
+  (test-equal "fold unused match preserves backreferences" 2
+    (regexp-fold "(a)\\1" (lambda (m n) (+ n 1)) 0 "aa aa"))
+  (test-equal "fold unused match counts empty matches" 3
+    (regexp-fold "" (lambda (m n) (+ n 1)) 0 "ab")))
 
 (test-group "regexp object"
   (test-assert "regexp?" (regexp? (regexp "a")))

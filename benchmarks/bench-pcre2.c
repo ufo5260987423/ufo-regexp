@@ -64,16 +64,42 @@ static int find_all(pcre2_code *re, const char *text, size_t len) {
     return count;
 }
 
+static size_t group_span_sink;
+
+static int find_all_group(pcre2_code *re, const char *text, size_t len) {
+    int count = 0;
+    PCRE2_SIZE start = 0;
+    int rc;
+    while (start <= len &&
+           (rc = pcre2_match(re, (PCRE2_SPTR)text, len, start, 0, md, NULL)) >= 0) {
+        PCRE2_SIZE *ov = pcre2_get_ovector_pointer(md);
+        group_span_sink += ov[3] - ov[2];
+        count++;
+        PCRE2_SIZE next = ov[1];
+        if (next == start) next++;
+        start = next;
+    }
+    return count;
+}
+
+static void expect_count(const char *name, int actual, int expected) {
+    if (actual != expected) {
+        fprintf(stderr, "%s: got %d matches, expected %d\n", name, actual, expected);
+        exit(1);
+    }
+}
+
 static const char *texts[9];
 
 static pcre2_code *re_anchor, *re_search, *re_digits, *re_words,
     *re_group, *re_nested, *re_look, *re_backref, *re_backref_a, *re_cat;
 
 static void t_anchor(void) { find_all(re_anchor, texts[0], strlen(texts[0])); }
-static void t_search(void) { find_all(re_search, texts[1], strlen(texts[1])); }
-static void t_digits(void) { find_all(re_digits, texts[2], strlen(texts[2])); }
-static void t_words(void) { find_all(re_words, texts[0], strlen(texts[0])); }
-static void t_group(void) { find_all(re_group, texts[4], strlen(texts[4])); }
+static void t_search(void) { expect_count("lit-search", find_all(re_search, texts[1], strlen(texts[1])), 1); }
+static void t_digits(void) { expect_count("cls-digits", find_all(re_digits, texts[2], strlen(texts[2])), 8000); }
+static void t_words(void) { expect_count("cls-words", find_all(re_words, texts[0], strlen(texts[0])), 20000); }
+static void t_group(void) { expect_count("group-extract", find_all_group(re_group, texts[4], strlen(texts[4])), 3000); }
+static void t_group_miss(void) { expect_count("group-miss", find_all(re_group, texts[3], strlen(texts[3])), 0); }
 static void t_nested500(void) {
     pcre2_match_data *m = pcre2_match_data_create_from_pattern(re_nested, NULL);
     pcre2_match(re_nested, (PCRE2_SPTR)texts[5], strlen(texts[5]), 0, 0, m, NULL);
@@ -84,8 +110,8 @@ static void t_nested1000(void) {
     pcre2_match(re_nested, (PCRE2_SPTR)texts[6], strlen(texts[6]), 0, 0, m, NULL);
     pcre2_match_data_free(m);
 }
-static void t_look(void) { find_all(re_look, texts[4], strlen(texts[4])); }
-static void t_backref(void) { find_all(re_backref, texts[8], strlen(texts[8])); }
+static void t_look(void) { expect_count("look-ahead", find_all(re_look, texts[4], strlen(texts[4])), 3000); }
+static void t_backref(void) { expect_count("backref", find_all(re_backref, texts[8], strlen(texts[8])), 2000); }
 static void t_backref_a(void) {
     pcre2_match(re_backref_a, (PCRE2_SPTR)"repeat repeat", 13, 0, 0, md, NULL);
 }
@@ -122,6 +148,12 @@ int main(void) {
     for (int i = 0; i < 3000; i++)
         len += snprintf(ebuf + len, (1 << 20) - len, "user@example.com ");
     texts[4] = ebuf;
+    size_t email_len = len;
+    char *missbuf = malloc(email_len + 1);
+    for (size_t i = 0; i < email_len; i++)
+        missbuf[i] = ebuf[email_len - i - 1];
+    missbuf[email_len] = 0;
+    texts[3] = missbuf;
 
     char *rbuf = malloc(1 << 20);
     len = 0;
@@ -157,6 +189,7 @@ int main(void) {
     bench("cls-digits", t_digits, 7);
     bench("cls-words", t_words, 7);
     bench("group-extract", t_group, 7);
+    bench("group-miss", t_group_miss, 7);
     bench("quant-nested-match", t_nested500, 7);
     bench("quant-nested-big", t_nested1000, 7);
     bench("look-ahead", t_look, 7);
@@ -166,5 +199,9 @@ int main(void) {
        (10M) aborts the match; measure the abort cost. */
     bench("cat-backtrack", t_cat, 3);
 
+    if (group_span_sink == 0) {
+        fprintf(stderr, "group spans were not read\n");
+        return 1;
+    }
     return 0;
 }

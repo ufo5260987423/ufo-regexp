@@ -6,7 +6,9 @@ public class Bench {
     static String digitsText;
     static String haystack;
     static String nestedWords;
+    static String reversedWords;
     static String refText;
+    static long groupSpanSink;
 
     interface Thunk { void run(); }
 
@@ -16,8 +18,12 @@ public class Bench {
         return b.toString();
     }
 
+    static void requireCount(int actual, int expected) {
+        if (actual != expected) throw new AssertionError(actual + " != " + expected);
+    }
+
     static void bench(String name, Thunk t, int rounds) {
-        for (int i = 0; i < 200; i++) t.run();  // JIT warmup
+        for (int i = 0; i < 200; i++) t.run();  // JIT warmup and fixture validation
         double best = Double.POSITIVE_INFINITY;
         for (int i = 0; i < rounds; i++) {
             long t0 = System.nanoTime();
@@ -43,6 +49,7 @@ public class Bench {
 
         haystack = repeat("x", 50000) + "needle" + repeat("x", 50000);
         nestedWords = repeat("user@example.com ", 3000);
+        reversedWords = new StringBuilder(nestedWords).reverse().toString();
         refText = repeat("word word ", 2000);
 
         bench("lit-anchor", () -> {
@@ -59,18 +66,31 @@ public class Bench {
             Matcher m = Pattern.compile("\\d+").matcher(digitsText);
             int n = 0;
             while (m.find()) n++;
+            requireCount(n, 8000);
         }, 7);
 
         bench("cls-words", () -> {
             Matcher m = Pattern.compile("[a-z]+").matcher(wordsText);
             int n = 0;
             while (m.find()) n++;
+            requireCount(n, 20000);
         }, 7);
 
         bench("group-extract", () -> {
             Matcher m = Pattern.compile("([a-z]+)@([a-z]+\\.com)").matcher(nestedWords);
             int n = 0;
-            while (m.find()) { m.group(1); n++; }
+            while (m.find()) {
+                groupSpanSink += m.end(1) - m.start(1);
+                n++;
+            }
+            requireCount(n, 3000);
+        }, 7);
+
+        bench("group-miss", () -> {
+            Matcher m = Pattern.compile("([a-z]+)@([a-z]+\\.com)").matcher(reversedWords);
+            int n = 0;
+            while (m.find()) n++;
+            requireCount(n, 0);
         }, 7);
 
         bench("quant-nested-match", () -> {
@@ -85,12 +105,14 @@ public class Bench {
             Matcher m = Pattern.compile("user(?=@)").matcher(nestedWords);
             int n = 0;
             while (m.find()) n++;
+            requireCount(n, 3000);
         }, 7);
 
         bench("backref", () -> {
             Matcher m = Pattern.compile("(\\w+) \\1").matcher(refText);
             int n = 0;
             while (m.find()) n++;
+            requireCount(n, 2000);
         }, 7);
 
         bench("backref-anchored", () -> {
@@ -100,5 +122,7 @@ public class Bench {
         bench("cat-backtrack", () -> {
             Pattern.compile("(x+x+)+y").matcher(repeat("x", 22) + "z").matches();
         }, 3);
+
+        if (groupSpanSink <= 0) throw new AssertionError("group spans were not read");
     }
 }

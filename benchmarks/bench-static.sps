@@ -6,19 +6,26 @@
 (import (rnrs (6)) (only (chezscheme) cpu-time) (ufo regexp static))
 
 (define (now) (/ (cpu-time) 1000.0))
-(define (bench name thunk)
-  (thunk)
+(define (bench name thunk . expected)
+  (let ((result (thunk)))
+    (when (pair? expected)
+      (unless (equal? result (car expected))
+        (error 'bench "unexpected result" name result (car expected)))))
   (let* ((reps 30) (t0 (now)))
     (let loop ((i reps)) (unless (zero? i) (thunk) (loop (- i 1))))
     (display name) (display "\t") (write (/ (- (now) t0) reps)) (newline)))
 
+(define (repeated-text n s)
+  (let loop ((i 0) (parts '()))
+    (if (= i n)
+        (apply string-append (reverse parts))
+        (loop (+ i 1) (cons s parts)))))
+
 (define digits-text
-  (let loop ((i 0) (acc '()))
+  (let loop ((i 0) (parts '()))
     (if (= i 8000)
-        (list->string (reverse acc))
-        (loop (+ i 1)
-              (append (string->list (number->string (* i 37)))
-                      (cons #\; acc))))))
+        (apply string-append (reverse parts))
+        (loop (+ i 1) (cons (string-append (number->string (* i 37)) ";") parts)))))
 
 (define words-text
   (let ((words '("the" "quick" "brown" "fox" "jumps" "over" "lazy" "dog"
@@ -30,57 +37,50 @@
                 (append (reverse (string->list (list-ref words (mod i 14))))
                         (cons #\space acc)))))))
 
-(define email-text
-  (let loop ((i 0) (acc '()))
-    (if (= i 3000)
-        (list->string (reverse acc))
-        (loop (+ i 1)
-              (append (string->list "user@example.com ") acc)))))
-
-(define ref-text
-  (let loop ((i 0) (acc '()))
-    (if (= i 2000)
-        (list->string (reverse acc))
-        (loop (+ i 1)
-              (append (string->list "word word ") acc)))))
-
-(define nested-words
-  (let loop ((i 0) (acc '()))
-    (if (= i 3000)
-        (list->string (reverse acc))
-        (loop (+ i 1)
-              (append (string->list "user")
-                      (cons #\@
-                            (append (string->list "example.com ") acc)))))))
+(define email-text (repeated-text 3000 "user@example.com "))
+(define reversed-email (list->string (reverse (string->list email-text))))
+(define ref-text (repeated-text 2000 "word word "))
+(define nested-words email-text)
 
 (define haystack
   (string-append (make-string 50000 #\x) "needle" (make-string 50000 #\x)))
 
 (bench "macro lit-search "
-       (lambda () (rx-match? "needle" haystack)))
+       (lambda () (rx-match? "needle" haystack)) #t)
 (bench "macro lit-anchor "
-       (lambda () (rx-match? "^abcdefghijklmnopqrstuvwxyz0123456789$" words-text)))
+       (lambda () (rx-match? "^abcdefghijklmnopqrstuvwxyz0123456789$" words-text)) #f)
 (bench "macro \\d+ fold   "
-       (lambda () (rx-fold "\\d+" (lambda (m n) (+ n 1)) 0 digits-text)))
+       (lambda () (rx-fold "\\d+" (lambda (m n) (+ n 1)) 0 digits-text)) 8000)
 (bench "macro [a-z]+ fold"
-       (lambda () (rx-fold "[a-z]+" (lambda (m n) (+ n 1)) 0 words-text)))
+       (lambda () (rx-fold "[a-z]+" (lambda (m n) (+ n 1)) 0 words-text)) 20000)
 (bench "macro email scan "
        (lambda () (rx-fold "[a-z]+@[a-z]+\\.com"
-                           (lambda (m n) (+ n 1)) 0 email-text)))
+                           (lambda (m n) (+ n 1)) 0 email-text)) 3000)
 (bench "macro email fold "
        (lambda () (rx-fold "([a-z]+)@([a-z]+\\.com)"
-                           (lambda (m n) (+ n 1)) 0 email-text)))
-(bench "macro email read "
+                           (lambda (m n) (+ n 1)) 0 email-text)) 3000)
+(bench "macro email spans"
        (lambda () (rx-fold "([a-z]+)@([a-z]+\\.com)"
                            (lambda (m n)
-                             (regexp-match-submatch m 1)
-                             (+ n 1))
-                           0 email-text)))
+                             (+ n (- (regexp-match-end m 1)
+                                     (regexp-match-start m 1))))
+                           0 email-text)) 12000)
+(bench "macro email substr"
+       (lambda () (rx-fold "([a-z]+)@([a-z]+\\.com)"
+                           (lambda (m n)
+                             (+ n (string-length (regexp-match-submatch m 1))))
+                           0 email-text)) 12000)
+(bench "macro email miss "
+       (lambda () (rx-fold "[a-z]+@[a-z]+\\.com"
+                           (lambda (m n) (+ n 1)) 0 reversed-email)) 0)
+(bench "macro miss groups"
+       (lambda () (rx-fold "([a-z]+)@([a-z]+\\.com)"
+                           (lambda (m n) (+ n 1)) 0 reversed-email)) 0)
 (bench "macro backref    "
-       (lambda () (rx-fold "(\\w+) \\1" (lambda (m n) (+ n 1)) 0 ref-text)))
+       (lambda () (rx-fold "(\\w+) \\1" (lambda (m n) (+ n 1)) 0 ref-text)) 2000)
 (bench "macro lookahead  "
-       (lambda () (rx-fold "user(?=@)" (lambda (m n) (+ n 1)) 0 nested-words)))
+       (lambda () (rx-fold "user(?=@)" (lambda (m n) (+ n 1)) 0 nested-words)) 3000)
 (bench "macro required-str"
        (lambda ()
          (rx-match? "(x+x+)+needle"
-                    (string-append (make-string 22 #\x) "needl"))))
+                    (string-append (make-string 22 #\x) "needl"))) #f)

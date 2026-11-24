@@ -21,7 +21,9 @@ fallback.
 * static `regexp-obj` values usable with the ordinary accessors
 * macro-generated anchored matchers and prioritized lexer rules
 * character-class bitmaps, scan loops, literal-prefix BMH with KMP fallback,
-  required-string prechecks, capture-liveness analysis, and literal-rule Tries
+  adaptive required-string prechecks, capture-liveness analysis, and literal-rule Tries
+* match-object-free fold specialization, cross-group possessive repetition, and
+  streaming replace-all output
 * `regexp-backtrack-limit` for generated backtracking code
   (default 10 000 000 steps; `#f` disables it)
 
@@ -162,8 +164,8 @@ tests/test_pcre2_differential.py
 sh run-tests.sh
 ```
 
-The suites contain 241 public API tests, 644 macro tests, and 4855 generated
-assertions: 5740 in total. An additional 640 generated cases are checked directly
+The suites contain 245 public API tests, 652 macro tests, and 4855 generated
+assertions: 5752 in total. An additional 640 generated cases are checked directly
 against PCRE2:
 
 ```sh

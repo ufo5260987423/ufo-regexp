@@ -32,23 +32,48 @@ static regex_t re_lit_anchor, re_lit_search, re_digits, re_words,
     re_group, re_nested, re_backref, re_backref_a;
 static const char *ref_text = "word word ";
 static const char *texts[9];
+static const char *group_miss_text;
+static size_t group_span_sink;
 
-static void find_all(const regex_t *re, const char *text) {
+static int find_all(const regex_t *re, const char *text) {
     const char *p = text;
     regmatch_t m;
+    int count = 0;
     while (*p && regexec(re, p, 1, &m, 0) == 0) {
+        count++;
         if (m.rm_eo == 0) { p++; } else { p += m.rm_eo; }
+    }
+    return count;
+}
+
+static int find_all_group(const regex_t *re, const char *text) {
+    const char *p = text;
+    regmatch_t m[3];
+    int count = 0;
+    while (*p && regexec(re, p, 3, m, 0) == 0) {
+        group_span_sink += m[1].rm_eo - m[1].rm_so;
+        count++;
+        if (m[0].rm_eo == 0) { p++; } else { p += m[0].rm_eo; }
+    }
+    return count;
+}
+
+static void expect_count(const char *name, int actual, int expected) {
+    if (actual != expected) {
+        fprintf(stderr, "%s: got %d matches, expected %d\n", name, actual, expected);
+        exit(1);
     }
 }
 
-static void t_backref(void) { find_all(&re_backref, texts[8]); }
+static void t_backref(void) { expect_count("backref", find_all(&re_backref, texts[8]), 2000); }
 static void t_backref_a(void) { regexec(&re_backref_a, ref_text, 0, NULL, 0); }
 
 static void t_lit_anchor(void) { find_all(&re_lit_anchor, texts[0]); }
-static void t_lit_search(void) { find_all(&re_lit_search, texts[1]); }
-static void t_digits(void) { find_all(&re_digits, texts[2]); }
-static void t_words(void) { find_all(&re_words, texts[3]); }
-static void t_group(void) { find_all(&re_group, texts[4]); }
+static void t_lit_search(void) { expect_count("lit-search", find_all(&re_lit_search, texts[1]), 1); }
+static void t_digits(void) { expect_count("cls-digits", find_all(&re_digits, texts[2]), 8000); }
+static void t_words(void) { expect_count("cls-words", find_all(&re_words, texts[3]), 20000); }
+static void t_group(void) { expect_count("group-extract", find_all_group(&re_group, texts[4]), 3000); }
+static void t_group_miss(void) { expect_count("group-miss", find_all(&re_group, group_miss_text), 0); }
 static void t_nested500(void) { regexec(&re_nested, texts[5], 0, NULL, 0); }
 static void t_nested1000(void) { regexec(&re_nested, texts[6], 0, NULL, 0); }
 static void t_cat(void) { regexec(&re_nested, texts[7], 0, NULL, 0); }
@@ -80,6 +105,12 @@ int main(void) {
     for (int i = 0; i < 3000; i++)
         len += snprintf(ebuf + len, (1 << 20) - len, "user@example.com ");
     texts[4] = ebuf;
+    size_t email_len = len;
+    char *missbuf = malloc(email_len + 1);
+    for (size_t i = 0; i < email_len; i++)
+        missbuf[i] = ebuf[email_len - i - 1];
+    missbuf[email_len] = 0;
+    group_miss_text = missbuf;
     texts[3] = buf; /* reuse words text */
 
     char *a500 = malloc(501); memset(a500, 'a', 500); a500[500] = 0;
@@ -101,6 +132,7 @@ int main(void) {
     bench("cls-digits", t_digits, 7);
     bench("cls-words", t_words, 7);
     bench("group-extract", t_group, 7);
+    bench("group-miss", t_group_miss, 7);
     bench("quant-nested-match", t_nested500, 7);
     bench("quant-nested-big", t_nested1000, 7);
     /* no lookahead in POSIX ERE (compile fails); backrefs are a glibc
@@ -130,6 +162,10 @@ int main(void) {
         }
         printf("cat-backtrack\t%.6f\n", best);
         regfree(&rec);
+    }
+    if (group_span_sink == 0) {
+        fprintf(stderr, "group spans were not read\n");
+        return 1;
     }
     return 0;
 }
