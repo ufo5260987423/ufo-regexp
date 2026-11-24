@@ -14,7 +14,7 @@
     ;; whole-text utilities
     regexp-replace regexp-replace-all regexp-split regexp-fold
     ;; engine control
-    regexp-backtrack-limit
+    regexp-backtrack-limit regexp-use-nfa
     ;; conditions
     &regexp-error &regexp-parse-error &regexp-backtrack-limit
     make-regexp-error make-regexp-parse-error make-regexp-backtrack-limit

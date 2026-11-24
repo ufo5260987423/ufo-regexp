@@ -175,6 +175,18 @@
 (check-offsets "needle" "xxneedleneedle" (0 1 3 8))
 (check-offsets "🙂" "a🙂b🙂" (0 1 2 3 4))
 
+(let ((text (string-append (make-string 100 #\a) "abcaa")))
+  (test-equal "macro periodic literal fallback finds match"
+    '(100 105)
+    (let ((m (rx-match "abcaa" text)))
+      (list (regexp-match-start m) (regexp-match-end m))))
+  (test-equal "macro periodic literal fallback honors start offset"
+    '(100 105)
+    (let ((m (rx-match "abcaa" text 40)))
+      (list (regexp-match-start m) (regexp-match-end m))))
+  (test-assert "macro periodic literal fallback rejects missing match"
+    (not (rx-match? "abcaa" (make-string 100 #\a)))))
+
 ;; backtrack limit applies to generated code too
 (test-assert "macro backtrack limit"
   (guard (e ((regexp-backtrack-limit? e) #t) (else #f))
@@ -185,6 +197,16 @@
   #f
   (parameterize ((regexp-backtrack-limit 1))
     (rx-match? "(x+x+)+y" "xxxxz")))
+
+(test-equal "macro missing required string fails before backtracking"
+  #f
+  (parameterize ((regexp-backtrack-limit 1))
+    (rx-match? "(x+x+)+needle" "xxxxneedl")))
+
+(test-equal "macro shared alternation requirement fails before backtracking"
+  #f
+  (parameterize ((regexp-backtrack-limit 1))
+    (rx-match? "(?:(x+x+)+needle|z+needle)" "zzzneedl")))
 
 ;; replace / replace-all / split equivalence (macro vs runtime)
 (define replace-cases

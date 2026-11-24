@@ -1,0 +1,212 @@
+date 2026-11-24 09:06:50 CST
+10.4.1
+runtime lit-search 	3.333333333333336e-5
+macro   lit-search 	3.333333333333336e-5
+runtime lit-anchor 	3.333333333333336e-5
+macro   lit-anchor 	3.333333333333336e-5
+runtime \d+ fold   	0.0015333333333333347
+macro   \d+ fold   	3.66666666666667e-4
+runtime [a-z]+ fold	0.0032666666666666677
+macro   [a-z]+ fold	7.666666666666655e-4
+runtime email scan 	0.0033999999999999994
+macro   email scan 	0.0016000000000000014
+runtime email fold 	0.003499999999999999
+macro   email fold 	0.0018666666666666684
+runtime email read 	0.0039
+macro   email read 	0.0017666666666666644
+runtime backref    	2.666666666666669e-4
+macro   backref    	1.3333333333333345e-4
+runtime lookahead  	1.3333333333332976e-4
+macro   lookahead  	6.666666666666672e-5
+runtime required-str	0.0
+macro   required-str	0.0
+runtime lit-search 	6.666666666666672e-5
+macro   lit-search 	3.333333333333336e-5
+runtime lit-anchor 	3.333333333333336e-5
+macro   lit-anchor 	3.333333333333336e-5
+runtime \d+ fold   	0.0019333333333333331
+macro   \d+ fold   	3.999999999999985e-4
+runtime [a-z]+ fold	0.004000000000000002
+macro   [a-z]+ fold	9.666666666666639e-4
+runtime email scan 	0.00356666666666667
+macro   email scan 	0.001799999999999998
+runtime email fold 	0.004166666666666667
+macro   email fold 	0.002066666666666665
+runtime email read 	0.003833333333333333
+macro   email read 	0.001899999999999998
+runtime backref    	4.0000000000000034e-4
+macro   backref    	2.0000000000000017e-4
+runtime lookahead  	1.666666666666631e-4
+macro   lookahead  	9.999999999999639e-5
+runtime required-str	0.0
+macro   required-str	0.0
+runtime lit-search 	6.666666666666672e-5
+macro   lit-search 	6.666666666666672e-5
+runtime lit-anchor 	3.333333333333336e-5
+macro   lit-anchor 	3.333333333333336e-5
+runtime \d+ fold   	0.001566666666666668
+macro   \d+ fold   	3.333333333333318e-4
+runtime [a-z]+ fold	0.003400000000000001
+macro   [a-z]+ fold	8.666666666666655e-4
+runtime email scan 	0.003366666666666666
+macro   email scan 	0.001666666666666668
+runtime email fold 	0.003733333333333333
+macro   email fold 	0.0019333333333333314
+runtime email read 	0.0037999999999999996
+macro   email read 	0.001933333333333335
+runtime backref    	3.3333333333333365e-4
+macro   backref    	1.666666666666705e-4
+runtime lookahead  	1.3333333333333345e-4
+macro   lookahead  	6.666666666666672e-5
+runtime required-str	0.0
+macro   required-str	0.0
+lit-anchor	6.666666666666672e-5
+lit-search	6.666666666666672e-5
+cls-digits	0.0018666666666666673
+cls-words	0.0034333333333333325
+group-extract	0.004066666666666666
+quant-nested-match	3.333333333333336e-5
+quant-nested-big	0.0
+look-ahead	1.0000000000000009e-4
+backref	3.66666666666667e-4
+backref-anchored	0.0
+cat-backtrack	0.0
+cat-backtrack-string	0.0
+lit-anchor	3.333333333333336e-5
+lit-search	6.666666666666672e-5
+cls-digits	0.0015000000000000005
+cls-words	0.003299999999999999
+group-extract	0.0041333333333333335
+quant-nested-match	0.0
+quant-nested-big	3.333333333333336e-5
+look-ahead	1.3333333333333345e-4
+backref	3.66666666666667e-4
+backref-anchored	0.0
+cat-backtrack	0.0
+cat-backtrack-string	0.0
+lit-anchor	1.0000000000000009e-4
+lit-search	6.666666666666672e-5
+cls-digits	0.0019000000000000009
+cls-words	0.003833333333333335
+group-extract	0.0036999999999999997
+quant-nested-match	3.333333333333336e-5
+quant-nested-big	3.333333333333336e-5
+look-ahead	1.0000000000000009e-4
+backref	3.66666666666667e-4
+backref-anchored	0.0
+cat-backtrack	0.0
+cat-backtrack-string	0.0
+runtime scan      	0.0037
+rx fallback scan  	0.00367
+macro scan        	0.001459999999999999
+runtime groups    	0.003940000000000002
+precompiled groups	0.00363
+rx fallback groups	0.003540000000000001
+macro groups      	0.0017700000000000005
+runtime scan      	0.00469
+rx fallback scan  	0.00433
+macro scan        	0.0016700000000000005
+runtime groups    	0.004319999999999999
+precompiled groups	0.00415
+rx fallback groups	0.00423
+macro groups      	0.0019599999999999973
+runtime scan      	0.004319999999999999
+rx fallback scan  	0.00394
+macro scan        	0.0016799999999999992
+runtime groups    	0.004359999999999999
+precompiled groups	0.004470000000000001
+rx fallback groups	0.004430000000000001
+macro groups      	0.0018900000000000006
+runtime needle	5.9999999999999866e-5
+macro needle	4.6666666666666705e-5
+naive needle	1.4999999999999996e-4
+runtime long	2.3333333333333353e-5
+macro long	1.666666666666668e-5
+naive long	1.4333333333333328e-4
+runtime no-match	1.1666666666666677e-4
+macro no-match	7.666666666666655e-5
+naive no-match	2.7999999999999987e-4
+runtime repetitive	3.5666666666666697e-4
+macro repetitive	2.3666666666666652e-4
+naive repetitive	7.633333333333333e-4
+runtime periodic	0.0010866666666666666
+macro periodic	0.0011200000000000003
+runtime needle	5.666666666666672e-5
+macro needle	4.000000000000004e-5
+naive needle	1.366666666666666e-4
+runtime long	2.3333333333333353e-5
+macro long	1.666666666666668e-5
+naive long	1.3999999999999993e-4
+runtime no-match	1.1999999999999992e-4
+macro no-match	8.000000000000007e-5
+naive no-match	2.9000000000000006e-4
+runtime repetitive	3.4999999999999994e-4
+macro repetitive	2.3333333333333317e-4
+naive repetitive	7.499999999999999e-4
+runtime periodic	0.0010733333333333335
+macro periodic	0.0011066666666666668
+runtime needle	5.666666666666672e-5
+macro needle	3.999999999999985e-5
+naive needle	1.4000000000000012e-4
+runtime long	2.3333333333333353e-5
+macro long	1.6666666666666498e-5
+naive long	1.4000000000000012e-4
+runtime no-match	1.1999999999999992e-4
+macro no-match	7.666666666666674e-5
+naive no-match	2.800000000000001e-4
+runtime repetitive	3.7999999999999997e-4
+macro repetitive	2.3999999999999984e-4
+naive repetitive	7.599999999999999e-4
+runtime periodic	0.0011133333333333331
+macro periodic	0.00121
+nfa nested failure	4.666666666666662e-4
+nfa alt failure	4.666666666666671e-4
+default safe scan	6.999999999999997e-4
+nfa safe scan	0.0016999999999999997
+nfa nested failure	3.999999999999994e-4
+nfa alt failure	4.666666666666671e-4
+default safe scan	5.333333333333329e-4
+nfa safe scan	0.0014333333333333327
+nfa nested failure	4.666666666666671e-4
+nfa alt failure	4.999999999999995e-4
+default safe scan	6.33333333333334e-4
+nfa safe scan	0.0016999999999999997
+
+PCRE2 (./benchmarks/bench-pcre2)
+lit-anchor	0.000003
+lit-search	0.000004
+cls-digits	0.000651
+cls-words	0.001439
+group-extract	0.000378
+quant-nested-match	0.000001
+quant-nested-big	0.000001
+look-ahead	0.000285
+backref	0.000215
+backref-anchored	0.000000
+cat-backtrack	0.000000
+
+Python (PYTHONDONTWRITEBYTECODE=1 python3 benchmarks/bench.py)
+lit-anchor	0.000664
+lit-search	0.000013
+cls-digits	0.001909
+cls-words	0.004988
+group-extract	0.000935
+quant-nested-match	0.000001
+quant-nested-big	0.000001
+look-ahead	0.000663
+backref	0.000587
+backref-anchored	0.000001
+cat-backtrack	0.164120
+
+Java (java -cp benchmarks Bench)
+lit-anchor	0.000536
+lit-search	0.000081
+cls-digits	0.000618
+cls-words	0.002094
+group-extract	0.000589
+quant-nested-match	0.000014
+quant-nested-big	0.000055
+look-ahead	0.000233
+backref	0.000267
+backref-anchored	0.000006
+cat-backtrack	0.142102

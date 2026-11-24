@@ -22,7 +22,7 @@
     regexp-match-start regexp-match-end regexp-match-submatch
     regexp-match-names regexp-match-count
     regexp-replace regexp-replace-all regexp-split regexp-fold
-    regexp-backtrack-limit
+    regexp-backtrack-limit regexp-use-nfa
     &regexp-error &regexp-parse-error &regexp-backtrack-limit
     make-regexp-error make-regexp-parse-error make-regexp-backtrack-limit
     regexp-error? regexp-parse-error? regexp-backtrack-limit?)

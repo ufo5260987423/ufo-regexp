@@ -2,7 +2,8 @@
 
 Regular expressions for Chez Scheme, managed with [Akku.scm](https://akkuscm.org/).
 
-A pure-Scheme backtracking regex engine with two syntax front ends:
+A pure-Scheme regex engine with backtracking and optional Pike NFA execution,
+with two syntax front ends:
 
 * a **PCRE-like string syntax**: `"a(b+|c)*\\d{2,4}"`
 * an **SRE s-expression syntax** (SRFI-115 style): `'(: "a" (+ (or "b" "c")) (** 2 4 numeric))`
@@ -28,8 +29,10 @@ Both compile to the same AST and share one matching engine.
 * backtracking is bounded by the `regexp-backtrack-limit` parameter
   (default 10 000 000 steps; `#f` disables) to guard against catastrophic
   backtracking
-* anchor-aware candidate search, BMH skipping for literal prefixes of four
-  or more characters, and conservative required-character prechecks
+* optional ordered Pike NFA for capture-free patterns, selected at regexp
+  construction time with `regexp-use-nfa` (default `#f`)
+* anchor-aware candidate search, BMH skipping with bounded-work KMP fallback,
+  and conservative required-string prechecks
 * both engines fuse character repetitions with literal terminators; greedy
   repetitions with a disjoint terminator first char avoid backtracking
 
@@ -48,6 +51,7 @@ ufo/regexp/ast.sls      AST nodes, charsets, conditions
 ufo/regexp/parse.sls    string-syntax parser
 ufo/regexp/sre.sls      SRE-syntax compiler
 ufo/regexp/engine.sls   backtracking engine (compile + search)
+ufo/regexp/nfa.sls      optional capture-free ordered Pike NFA
 ufo/regexp/static.sls   compile-time matching macros
 ufo/regexp/cgen.sls     specialized code generator
 ufo/regexp/lexer.sls    lexer generator
@@ -55,6 +59,7 @@ tests/test-regexp.sps   runtime test suite
 tests/test-static.sps   macro equivalence and regression tests
 tests/test-differential.sps
                         generated runtime/macro differential tests
+tests/test-nfa.sps      optional NFA differential and regression tests
 tests/test_pcre2_differential.py
                         optional PCRE2 differential test
 run-tests.sh            Scheme test runner
@@ -81,6 +86,29 @@ run-tests.sh            Scheme test runner
 (regexp-match '(: (group n (+ numeric)) "-" (group m (+ numeric)))
               "call 12-34 now")
 ```
+
+## Optional Pike NFA
+
+For capture-free patterns that may contain nested or ambiguous repetitions,
+an ordered Pike NFA can avoid exponential backtracking while preserving the
+existing leftmost-biased, greedy/lazy match spans:
+
+```scheme
+(define safe-re
+  (parameterize ((regexp-use-nfa #t))
+    (regexp "(?:a+)+$")))
+
+(regexp-match? safe-re (string-append (make-string 2000 #\a) "b"))
+;; => #f, without exponential backtracking
+```
+
+The option is read when `regexp` constructs the compiled object and defaults
+to `#f`. The NFA accepts literals, `.`, character classes, sequences,
+alternation, greedy/lazy and bounded repetitions, and anchors. Patterns with
+capturing groups, backreferences, or lookaround automatically use the
+backtracking engine. Compile-time `rx-*` macros keep their existing generated
+matcher. The NFA is intended for risky patterns, not as a universal replacement:
+its ordinary scans currently cost about 2.5–3 times the default engine.
 
 ## Compile-time macros (faster)
 
@@ -141,9 +169,10 @@ backtrack step counter entirely.
 sh run-tests.sh   # runtime, macro, and generated differential suites
 ```
 
-The Scheme suites currently contain 233 runtime tests, 612 macro tests,
-and 4855 generated differential assertions. The generated cases use four
-fixed seeds; regenerate them after intentionally changing the generator:
+The Scheme suites currently contain 239 runtime tests, 617 macro tests,
+4855 generated differential assertions, and 7532 optional-NFA assertions
+(13243 in total). The generated cases use four fixed seeds; regenerate them
+after intentionally changing the generator:
 
 ```sh
 python3 tests/generate_differential.py
@@ -164,11 +193,13 @@ PCRE2_LIBRARY=/path/to/libpcre2-8.so.0 python3 tests/test_pcre2_differential.py
 * no Unicode property classes (`\p{...}`); `\w \d \s` use ASCII semantics
 * backreferences to groups *inside* a negative lookahead can never match
   (the negative branch never captures)
-* the engine is backtracking-based: worst-case time is exponential in pathological
-  patterns, mitigated by required-character prechecks and the
-  `regexp-backtrack-limit` parameter
-* BMH literal skipping is heuristic and does not change worst-case matching
-  complexity
+* the default engine is backtracking-based: worst-case time is exponential in
+  pathological patterns, mitigated by required-string prechecks and the
+  `regexp-backtrack-limit` parameter; the optional NFA covers only the
+  capture-free subset described above
+* literal-prefix search switches from BMH to KMP after bounded candidate work;
+  this makes the prefix search linear, but does not bound backtracking in the
+  remainder of a non-literal pattern
 * in `regexp-split`, zero-length matches are not treated as delimiters
 
 ## SRE syntax summary

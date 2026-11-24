@@ -24,7 +24,18 @@
   (test-assert "unicode literal" (regexp-match? "日本" "你好日本世界"))
   (test-assert "empty pattern matches" (regexp-match? "" "abc"))
   (test-equal "empty pattern at 0"
-    "" (regexp-match-submatch (regexp-match "" "abc"))))
+    "" (regexp-match-submatch (regexp-match "" "abc")))
+  (let ((text (string-append (make-string 100 #\a) "abcaa")))
+    (test-equal "periodic literal fallback finds match"
+      '(100 105)
+      (let ((m (regexp-match "abcaa" text)))
+        (list (regexp-match-start m) (regexp-match-end m))))
+    (test-equal "periodic literal fallback honors start offset"
+      '(100 105)
+      (let ((m (regexp-match "abcaa" text 40)))
+        (list (regexp-match-start m) (regexp-match-end m))))
+    (test-assert "periodic literal fallback rejects missing match"
+      (not (regexp-match? "abcaa" (make-string 100 #\a))))))
 
 (test-group "dot"
   (test-assert "matches any char" (regexp-match? "a.c" "abc"))
@@ -441,6 +452,16 @@
       (regexp-match? "(x+x+)+y" "xxxxz")))
   (test-assert "required character analysis preserves alternation"
     (regexp-match? "(?:(x+x+)+y|z)" "z"))
+  (test-equal "missing required string fails before backtracking"
+    #f
+    (parameterize ((regexp-backtrack-limit 1))
+      (regexp-match? "(x+x+)+needle" "xxxxneedl")))
+  (test-equal "shared alternation requirement fails before backtracking"
+    #f
+    (parameterize ((regexp-backtrack-limit 1))
+      (regexp-match? "(?:(x+x+)+needle|z+needle)" "zzzneedl")))
+  (test-assert "different alternation requirements are not combined"
+    (regexp-match? "(?:(x+x+)+foo|z+bar)" "zzzbar"))
   (test-assert "unlimited when #f"
     (parameterize ((regexp-backtrack-limit #f))
       (regexp-match? "a*b" (string-append (make-string 1000 #\a) "b")))))

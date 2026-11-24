@@ -110,3 +110,12 @@
        (lambda () (regexp-fold "user(?=@)" (lambda (m n) (+ n 1)) 0 nested-words)))
 (bench "macro   lookahead  "
        (lambda () (rx-fold "user(?=@)" (lambda (m n) (+ n 1)) 0 nested-words)))
+
+(bench "runtime required-str"
+       (lambda ()
+         (regexp-match? "(x+x+)+needle"
+                        (string-append (make-string 22 #\x) "needl"))))
+(bench "macro   required-str"
+       (lambda ()
+         (rx-match? "(x+x+)+needle"
+                    (string-append (make-string 22 #\x) "needl"))))

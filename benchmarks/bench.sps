@@ -123,3 +123,9 @@
          (guard (e ((regexp-backtrack-limit? e) 'limited))
            (regexp-match? "(x+x+)+y" (string-append (make-string 22 #\x) "z"))))
        3)
+
+(bench "cat-backtrack-string"
+       (lambda ()
+         (regexp-match? "(x+x+)+needle"
+                        (string-append (make-string 22 #\x) "needl")))
+       3)

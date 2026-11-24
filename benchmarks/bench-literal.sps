@@ -31,6 +31,7 @@
 (define no-match (make-string 100000 #\x))
 (define repetitive-haystack
   (string-append (make-string 50000 #\a) "aaaaab" (make-string 50000 #\a)))
+(define periodic-haystack (make-string 100000 #\a))
 
 (bench "runtime needle" (lambda () (regexp-match? "needle" haystack)))
 (bench "macro needle" (lambda () (rx-match? "needle" haystack)))
@@ -44,3 +45,5 @@
 (bench "runtime repetitive" (lambda () (regexp-match? "aaaaab" repetitive-haystack)))
 (bench "macro repetitive" (lambda () (rx-match? "aaaaab" repetitive-haystack)))
 (bench "naive repetitive" (lambda () (naive repetitive-haystack "aaaaab")))
+(bench "runtime periodic" (lambda () (regexp-match? "aaaaaaaabaaaaaaaa" periodic-haystack)))
+(bench "macro periodic" (lambda () (rx-match? "aaaaaaaabaaaaaaaa" periodic-haystack)))
