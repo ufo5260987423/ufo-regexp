@@ -28,7 +28,6 @@
     regexp-error? regexp-parse-error? regexp-backtrack-limit?)
   (import (rnrs (6))
           (for (rnrs (6)) expand)
-          (only (srfi :13 strings) string-concatenate-reverse)
           (ufo regexp)
           (ufo regexp engine)
           (for (ufo regexp cgen) expand))

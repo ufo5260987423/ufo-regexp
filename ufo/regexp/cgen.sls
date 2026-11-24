@@ -988,8 +988,8 @@
                (let loop ((fstart 0) (from 0) (parts '()))
                  (let ((r (mm text from)))
                    (if (not r)
-                       (string-concatenate-reverse
-                        (cons (substring text fstart tlen) parts))
+                       (apply string-append
+                              (reverse (cons (substring text fstart tlen) parts)))
                        (let* ,(replacement-bindings full? 'r subst)
                          (if (= ms me)
                              (if (< ms tlen)
@@ -997,10 +997,10 @@
                                        (cons subst
                                              (cons (substring text fstart (+ ms 1))
                                                    parts)))
-                                 (string-concatenate-reverse
-                                  (cons subst
-                                        (cons (substring text fstart ms)
-                                              parts))))
+                                 (apply string-append
+                                        (reverse (cons subst
+                                                       (cons (substring text fstart ms)
+                                                             parts)))))
                              (loop me me
                                    (cons subst
                                          (cons (substring text fstart ms)

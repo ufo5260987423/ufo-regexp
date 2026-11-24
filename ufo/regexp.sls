@@ -15,8 +15,7 @@
     make-regexp-error make-regexp-parse-error make-regexp-backtrack-limit
     regexp-error? regexp-parse-error? regexp-backtrack-limit?)
   (import (rnrs (6))
-          (only (srfi :13 strings)
-                string-concatenate-reverse string-index)
+          (only (srfi :13 strings) string-index)
           (for (ufo regexp cgen) expand)
           (ufo regexp ast)
           (ufo regexp engine))
@@ -274,8 +273,8 @@
       (let loop ((fstart 0) (from 0) (parts '()))
         (let ((m (%regexp-match-object re text from)))
           (if (not m)
-              (string-concatenate-reverse
-               (cons (substring-to-end text fstart) parts))
+              (apply string-append
+                     (reverse (cons (substring-to-end text fstart) parts)))
               (let ((ms (match-obj-start m))
                     (me (match-obj-end m)))
                 (if (= ms me)
@@ -283,10 +282,10 @@
                         (loop (+ ms 1) (+ ms 1)
                               (cons (expand-subst subst m)
                                     (cons (substring text fstart (+ ms 1)) parts)))
-                        (string-concatenate-reverse
-                         (cons (expand-subst subst m)
-                               (cons (substring text fstart ms)
-                                     parts))))
+                        (apply string-append
+                               (reverse (cons (expand-subst subst m)
+                                              (cons (substring text fstart ms)
+                                                    parts)))))
                     (loop me me
                           (cons (expand-subst subst m)
                                 (cons (substring text fstart ms) parts))))))))))
