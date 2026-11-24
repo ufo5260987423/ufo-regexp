@@ -112,8 +112,9 @@ its ordinary scans currently cost about 2.5–3 times the default engine.
 
 ## Compile-time macros (faster)
 
-`(ufo regexp static)` provides `rx-match` / `rx-match?` / `rx-fold` /
-`rx-count`: when the pattern is a literal (string or quoted SRE), specialized
+`(ufo regexp static)` provides `rx-match` / `rx-match?` / `rx-match-at` /
+`rx-prefix-match?` / `rx-fold` / `rx-count`: when the pattern is a literal
+(string or quoted SRE), specialized
 matcher code is generated at macro-expansion time (character classes
 become 256-entry bitmaps, quantifiers become tight scan loops). This is
 typically 3-5x faster than the runtime engine on scan-heavy patterns;
@@ -125,6 +126,8 @@ to the runtime engine.
 
 (rx-fold "\\d+" (lambda (m n) (+ n 1)) 0 "a1b22c333")  ; compiled at expansion time
 (rx-count "\\d+" "a1b22c333")                           ; => 3, no match objects
+(rx-prefix-match? "[a-z]+" "123abc" 3)                  ; => #t, no search ahead
+(rx-match-at "([a-z]+)" "123abc" 3)                     ; anchored, with captures
 (rx-match? pat-var text)                                ; variable pattern: runtime
 ```
 
@@ -165,10 +168,13 @@ that only enters the continuation where the whole terminator matches;
 greedy repetitions with a disjoint terminator first char avoid backtracking;
 alternations with disjoint first-char sets compile to a dispatch;
 consecutive literal chars fuse into one multi-character check;
-boolean and count calls use result-only or span-only searchers without match
-object finalization; lexer rules use per-character bitmasks to skip impossible
-rules while preserving priority; patterns provably free of nested unbounded
-repetition omit the backtrack step counter entirely.
+boolean and count calls erase captures not read by backreferences; replacement
+and split use span-only searchers when possible and retain only captures used
+by the template or AST; verified literal candidates skip redundant rematching;
+anchored APIs match exactly at the requested position; lexer rules use
+per-character bitmasks and contiguous literal rules share a priority-preserving
+Trie; patterns provably free of nested unbounded repetition omit the backtrack
+step counter entirely.
 
 ## Running the tests
 
@@ -176,9 +182,9 @@ repetition omit the backtrack step counter entirely.
 sh run-tests.sh   # runtime, macro, and generated differential suites
 ```
 
-The Scheme suites currently contain 239 runtime tests, 636 macro tests,
+The Scheme suites currently contain 239 runtime tests, 643 macro tests,
 4855 generated differential assertions, and 7532 optional-NFA assertions
-(13262 in total). The generated cases use four fixed seeds; regenerate them
+(13269 in total). The generated cases use four fixed seeds; regenerate them
 after intentionally changing the generator:
 
 ```sh

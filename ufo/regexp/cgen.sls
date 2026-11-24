@@ -27,11 +27,15 @@
           gen-searcher
           gen-boolean-searcher
           gen-span-searcher
+          gen-anchored-searcher
+          gen-anchored-boolean-searcher
           gen-regexp-object
           cgen-make-anchored
           lexer-rule-matcher
           lexer-rule-thunk
           lexer-rule-info
+          literal-pattern-text
+          lexer-literal-group
           make-lexer-dispatch
           rx-template->sre
           gen-replace
@@ -132,6 +136,29 @@
 (define (charset-union2 a b)
   (charset-normalize (append a b)))
 
+(define (capture-usage-mask ast ngroups)
+  (let ((mask (make-vector ngroups #f)))
+    (let walk ((node ast))
+      (case (car node)
+        (($backref) (vector-set! mask (cadr node) #t))
+        (($seq $alt) (for-each walk (cdr node)))
+        (($rep $group $look) (walk (cadr node)))
+        (else #f)))
+    mask))
+
+(define (merge-capture-masks! mask extra)
+  (let loop ((i 0))
+    (when (< i (vector-length mask))
+      (when (vector-ref extra i)
+        (vector-set! mask i #t))
+      (loop (+ i 1))))
+  mask)
+
+(define (capture-mask-any? mask)
+  (let loop ((i 1))
+    (and (< i (vector-length mask))
+         (or (vector-ref mask i) (loop (+ i 1))))))
+
 (define accept-action
   '(lambda (pos groups fk)
      (vector-set! groups 0 (cons (vector-ref groups 0) pos))
@@ -147,8 +174,15 @@
                           'full
                           (cadr maybe-anchored)))
          (full-result? (eq? result-mode 'full))
-         (capture-state? (or full-result? (> ngroups 1)))
          (ast (resolve-backrefs ast names ngroups))
+         (capture-mask
+          (cond ((and (pair? maybe-anchored)
+                      (pair? (cdr maybe-anchored))
+                      (pair? (cddr maybe-anchored)))
+                 (caddr maybe-anchored))
+                (full-result? (make-vector ngroups #t))
+                (else (capture-usage-mask ast ngroups))))
+         (capture-state? (or full-result? (capture-mask-any? capture-mask)))
          (reentrant-groups (reentrant-group-flags ast ngroups))
          (prefix (literal-prefix ast))
          (anchor (leading-anchor ast))
@@ -390,7 +424,9 @@
          ;; Only groups under repetition/lookaround can have live old
          ;; state when entered; other groups just clear participation
          ;; on backtracking.  `gp` is fresh to avoid nested shadowing.
-         (let* ((idx (caddr node))
+         (if (not (vector-ref capture-mask (caddr node)))
+             (emit-node (cadr node) k)
+             (let* ((idx (caddr node))
                 (s0 (+ idx idx))
                 (s1 (+ idx idx 1))
                 (gp (new-gpos!))
@@ -419,7 +455,7 @@
                               (fk2))))))
                 (m (emit-node (cadr node) finish)))
            `(lambda (,gp groups fk)
-              (,m ,gp groups fk))))
+              (,m ,gp groups fk)))))
         (($look)
          ;; The look's input position and failure continuation need
          ;; unique names: body matchers also bind `pos` and `fk`.
@@ -694,6 +730,21 @@
                    `(lambda (pos)
                       (let ((end (,m pos #f (lambda () #f))))
                         ,(emit-try-result 'end))))))
+           (literal-try
+            (let ((literal (fixed-string ast)))
+              (and literal
+                   (let ((n (string-length literal)))
+                     `(lambda (pos)
+                        ,(cond
+                           (full-result?
+                            `(let ((end (+ pos ,n)))
+                               (vector-fill! gs #f)
+                               (vector-set! slots 0 pos)
+                               (cons end (%finalize gs slots end))))
+                           ((eq? result-mode 'span)
+                            `(cons pos (+ pos ,n)))
+                           (else `(+ pos ,n))))))))
+           (search-try (or literal-try try))
            (search
             (cond
               (anchored?
@@ -705,7 +756,7 @@
                   (cond ((> p len) #f)
                         ((and (or (zero? p)
                                   (char=? #\newline (string-ref text (- p 1))))
-                              (,try p)))
+                              (,search-try p)))
                         (else (search (+ p 1))))))
               ((and prefix (positive? (string-length prefix)))
                (let* ((plen (string-length prefix))
@@ -736,13 +787,13 @@
                                      (search-prefix-kmp
                                       text q len ,prefix
                                       ,(if (eq? anchor 'bol) ''bol #f)
-                                      (quote ,failures) ,try))
+                                      (quote ,failures) ,search-try))
                                     ((let loop ((i 1))
                                        (or (>= i ,plen)
                                            (and (char=? (string-ref text (+ q i))
                                                         (string-ref ,prefix i))
                                                 (loop (+ i 1)))))
-                                     (let ((r (,try q)))
+                                     (let ((r (,search-try q)))
                                        (or r (scan (+ q skip) (+ work ,plen)))))
                                     (else
                                      (scan (+ q skip) (+ work ,plen)))))))))
@@ -760,7 +811,7 @@
                                               (and (char=? (string-ref text (+ q i))
                                                            (string-ref ,prefix i))
                                                    (loop (+ i 1))))))
-                                   (let ((r (,try q)))
+                                   (let ((r (,search-try q)))
                                      (or r (scan (+ q 1))))
                                    (scan (+ q 1))))
                               (else (scan (+ q 1))))))))
@@ -773,12 +824,12 @@
                     (cond ((> p len) #f)
                           ((and (< p len)
                                 (,p (string-ref text p))
-                                (,try p)))
+                                (,search-try p)))
                           (else (search (+ p 1)))))))
               (else
                `(let search ((p (max 0 start0)))
                   (cond ((> p len) #f)
-                        ((,try p))
+                        ((,search-try p))
                         (else (search (+ p 1))))))))
            (search
             (if required
@@ -819,7 +870,7 @@
 ;; expression (with `text` and `groups` in scope) producing the
 ;; substitution string.  Mirrors the runtime template syntax:
 ;; backslash-backslash, backslash-digit, backslash-k<name>
-(define (template->datum tmpl names-alist)
+(define (template->datum tmpl names-alist . maybe-mask)
   (let ((n (string-length tmpl))
         (parts '()))
     (let loop ((i 0) (lit '()))
@@ -847,6 +898,8 @@
                             (idx (cond ((assq name names-alist) => cdr)
                                        (else (raise-regexp-parse-error
                                               "unknown group in template" name)))))
+                       (when (pair? maybe-mask)
+                         (vector-set! (car maybe-mask) idx #t))
                        (flush-lit!)
                        (set! parts
                              (cons `(let ((g (vector-ref groups ,idx)))
@@ -859,6 +912,8 @@
                     (else (scan (+ j 1) (cons (string-ref tmpl j) chars))))))
            ((char-numeric? (string-ref tmpl (+ i 1)))
             (let ((idx (- (char->integer (string-ref tmpl (+ i 1))) 48)))
+              (when (pair? maybe-mask)
+                (vector-set! (car maybe-mask) idx #t))
               (flush-lit!)
               (set! parts
                     (cons `(let ((g (vector-ref groups ,idx)))
@@ -873,67 +928,88 @@
         (else
          (loop (+ i 1) (cons (string-ref tmpl i) lit)))))))
 
+(define (replacement-context ast ngroups names-alist template)
+  (let* ((resolved (resolve-backrefs ast names-alist ngroups))
+         (template-mask (make-vector ngroups #f))
+         (subst (template->datum template names-alist template-mask))
+         (full? (or (vector-ref template-mask 0)
+                    (capture-mask-any? template-mask)))
+         (capture-mask (merge-capture-masks!
+                        (capture-usage-mask resolved ngroups)
+                        template-mask))
+         (searcher (cgen-make-searcher
+                    resolved ngroups names-alist #f
+                    (if full? 'full 'span)
+                    capture-mask)))
+    (values searcher subst full?)))
+
+(define (replacement-bindings full? r subst)
+  (if full?
+      `((groups (cdr ,r))
+        (ms (car (vector-ref groups 0)))
+        (me (car ,r))
+        (subst (begin ,subst)))
+      `((ms (car ,r))
+        (me (cdr ,r))
+        (subst (begin ,subst)))))
+
 ;; (lambda (text) ...) replacing the FIRST match with the template
 (define (gen-replace pat-datum template)
   (call-with-values
       (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
-      (let ((searcher (cgen-make-searcher ast ngroups names-alist))
-            (subst (template->datum template names-alist)))
-        `(lambda (text)
-           (let ((mm ,searcher))
-             (let ((r (mm text 0)))
-               (if (not r)
-                   text
-                   (let* ((groups (cdr r))
-                          (ms (car (vector-ref groups 0)))
-                          (me (car r))
-                          (subst (begin ,subst)))
-                     (string-append
-                      (substring text 0 ms)
-                      subst
-                      (substring text me (string-length text))))))))))))
+      (call-with-values
+          (lambda () (replacement-context ast ngroups names-alist template))
+        (lambda (searcher subst full?)
+          `(lambda (text)
+             (let ((mm ,searcher))
+               (let ((r (mm text 0)))
+                 (if (not r)
+                     text
+                     (let* ,(replacement-bindings full? 'r subst)
+                       (string-append
+                        (substring text 0 ms)
+                        subst
+                        (substring text me (string-length text)))))))))))))
 
 ;; (lambda (text) ...) replacing ALL matches with the template
 (define (gen-replace-all pat-datum template)
   (call-with-values
       (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
-      (let ((searcher (cgen-make-searcher ast ngroups names-alist))
-            (subst (template->datum template names-alist)))
-        `(lambda (text)
-           (let ((mm ,searcher)
-                 (tlen (string-length text)))
-             (let loop ((fstart 0) (from 0) (parts '()))
-               (let ((r (mm text from)))
-                 (if (not r)
-                     (apply string-append
-                            (reverse (cons (substring text fstart tlen) parts)))
-                     (let* ((groups (cdr r))
-                            (ms (car (vector-ref groups 0)))
-                            (me (car r))
-                            (subst (begin ,subst)))
-                       (if (= ms me)
-                           (if (< ms tlen)
-                               (loop (+ ms 1) (+ ms 1)
-                                     (cons subst
-                                           (cons (substring text fstart (+ ms 1))
-                                                 parts)))
-                               (apply string-append
-                                      (reverse (cons subst
-                                                     (cons (substring text fstart ms)
-                                                           parts)))))
-                           (loop me me
-                                 (cons subst
-                                       (cons (substring text fstart ms)
-                                             parts))))))))))))))
+      (call-with-values
+          (lambda () (replacement-context ast ngroups names-alist template))
+        (lambda (searcher subst full?)
+          `(lambda (text)
+             (let ((mm ,searcher)
+                   (tlen (string-length text)))
+               (let loop ((fstart 0) (from 0) (parts '()))
+                 (let ((r (mm text from)))
+                   (if (not r)
+                       (apply string-append
+                              (reverse (cons (substring text fstart tlen) parts)))
+                       (let* ,(replacement-bindings full? 'r subst)
+                         (if (= ms me)
+                             (if (< ms tlen)
+                                 (loop (+ ms 1) (+ ms 1)
+                                       (cons subst
+                                             (cons (substring text fstart (+ ms 1))
+                                                   parts)))
+                                 (apply string-append
+                                        (reverse (cons subst
+                                                       (cons (substring text fstart ms)
+                                                             parts)))))
+                             (loop me me
+                                   (cons subst
+                                         (cons (substring text fstart ms)
+                                               parts)))))))))))))))
 
 ;; (lambda (text) ...) splitting on matches (zero-length ignored)
 (define (gen-split pat-datum)
   (call-with-values
       (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
-      (let ((searcher (cgen-make-searcher ast ngroups names-alist)))
+      (let ((searcher (cgen-make-searcher ast ngroups names-alist #f 'span)))
         `(lambda (text)
            (let ((mm ,searcher)
                  (tlen (string-length text)))
@@ -942,11 +1018,11 @@
                  (cond
                    ((not r)
                     (reverse (cons (substring text fstart tlen) acc)))
-                   ((= (car (vector-ref (cdr r) 0)) (car r))
+                   ((= (car r) (cdr r))
                     (loop fstart (+ (car r) 1) acc))
                    (else
-                    (let ((ms (car (vector-ref (cdr r) 0)))
-                          (me (car r)))
+                    (let ((ms (car r))
+                          (me (cdr r)))
                       (loop me me
 (cons (substring text fstart ms) acc)))))))))))))
 
@@ -974,6 +1050,91 @@
 ;; ------------------------------------------------------------------
 ;; C2: lexer support
 ;; ------------------------------------------------------------------
+
+(define (ast-literal-string node)
+  (case (car node)
+    (($char) (string (cadr node)))
+    (($lit) (cadr node))
+    (($seq)
+     (let loop ((nodes (cdr node)) (chars '()))
+       (if (null? nodes)
+           (list->string (reverse chars))
+           (and (eq? (caar nodes) '$char)
+                (loop (cdr nodes) (cons (cadar nodes) chars))))))
+    (else #f)))
+
+(define (literal-pattern-text pat)
+  (call-with-values
+      (lambda () (parse-string pat))
+    (lambda (ast ngroups names-alist)
+      (let ((literal (ast-literal-string ast)))
+        (and literal (positive? (string-length literal)) literal)))))
+
+(define (trie-insert! root literal index)
+  (let loop ((node root) (i 0))
+    (if (= i (string-length literal))
+        (let ((old (vector-ref node 0)))
+          (when (or (not old) (< index old))
+            (vector-set! node 0 index)))
+        (let* ((c (string-ref literal i))
+               (child (cond ((assoc c (vector-ref node 1)) => cdr)
+                            (else
+                             (let ((new (vector #f '())))
+                               (vector-set! node 1
+                                            (cons (cons c new)
+                                                  (vector-ref node 1)))
+                               new)))))
+          (loop child (+ i 1))))))
+
+(define (lexer-trie-finish actions skips)
+  `(if best
+       (let ((lexeme (substring text pos best-end)))
+         (cons (cond
+                 ,@(map (lambda (action skip i)
+                          `((= best ,i) ,(if skip ''%skip action)))
+                        actions skips
+                        (let loop ((i 0) (actions actions))
+                          (if (null? actions)
+                              '()
+                              (cons i (loop (+ i 1) (cdr actions)))))))
+               (cons lexeme best-end)))
+       #f))
+
+(define (emit-lexer-trie node pos-expr finish)
+  (let* ((terminal (vector-ref node 0))
+         (update (and terminal
+                      `(or (not best) (< ,terminal best))))
+         (body
+          `(if (< ,pos-expr (string-length text))
+               (let ((c (string-ref text ,pos-expr)))
+                 (cond
+                   ,@(map (lambda (entry)
+                            `((char=? c ,(car entry))
+                              ,(emit-lexer-trie
+                                (cdr entry) `(+ ,pos-expr 1) finish)))
+                          (vector-ref node 1))
+                   (else ,finish)))
+               ,finish)))
+    (if terminal
+        `(let ((best (if ,update ,terminal best))
+               (best-end (if ,update ,pos-expr best-end)))
+           ,body)
+        body)))
+
+(define (lexer-literal-group literals actions skips)
+  (let ((root (vector #f '())))
+    (let loop ((literals literals) (i 0))
+      (when (pair? literals)
+        (trie-insert! root (car literals) i)
+        (loop (cdr literals) (+ i 1))))
+    (values
+     `(lambda (text pos)
+        (let ((best #f)
+              (best-end #f))
+          ,(emit-lexer-trie root 'pos (lexer-trie-finish actions skips))))
+     (charset-union*
+      (map (lambda (literal) (charset-of-char (string-ref literal 0))) literals))
+     #f)))
 
 (define (lexer-rule-info pat action-datum skip?)
   (call-with-values
@@ -1092,6 +1253,19 @@
 
 (define (gen-span-searcher pat-datum)
   (gen-result-searcher pat-datum 'span))
+
+(define (gen-anchored-searcher pat-datum)
+  (call-with-values
+      (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
+    (lambda (ast ngroups names-alist)
+      (values (cgen-make-searcher ast ngroups names-alist #t 'full)
+              (names->datum names-alist)))))
+
+(define (gen-anchored-boolean-searcher pat-datum)
+  (call-with-values
+      (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
+    (lambda (ast ngroups names-alist)
+      (cgen-make-searcher ast ngroups names-alist #t 'boolean))))
 
 (define (gen-regexp-object pat-datum)
   (let ((pattern (normalize-pattern-datum pat-datum)))

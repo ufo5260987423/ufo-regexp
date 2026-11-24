@@ -306,6 +306,19 @@
 (check-count "(ab)\\1" "abab x abab")
 (check-count "🙂" "a🙂b🙂")
 
+(test-equal "anchored match returns captures at the requested position"
+  "abc"
+  (regexp-match-submatch (rx-match-at "([a-z]+)" "123abc" 3) 1))
+(test-assert "prefix match succeeds at the requested position"
+  (rx-prefix-match? "[a-z]+" "123abc" 3))
+(test-assert "prefix match does not search ahead"
+  (not (rx-prefix-match? "[a-z]+" "123abc" 0)))
+(test-assert "anchored APIs fall back for variable patterns"
+  (let ((pattern "[a-z]+"))
+    (and (rx-prefix-match? pattern "123abc" 3)
+         (not (rx-prefix-match? pattern "123abc" 0))
+         (rx-match-at pattern "123abc" 3))))
+
 (test-assert "lexer tokens"
   (let ()
     (define-lexer next-token
@@ -353,6 +366,40 @@
       ((".") 'other))
     (call-with-values
         (lambda () (next-token "λ" 0))
+      (lambda (token lexeme end) (list token lexeme end)))))
+
+(test-equal "lexer trie keeps an earlier shorter match"
+  '(int "int" 3)
+  (let ()
+    (define-lexer next-token
+      (("if") 'if)
+      (("int") 'int)
+      (("integer") 'integer)
+      (("i") 'i))
+    (call-with-values
+        (lambda () (next-token "integer" 0))
+      (lambda (token lexeme end) (list token lexeme end)))))
+
+(test-equal "lexer trie keeps an earlier longer match"
+  '(integer "integer" 7)
+  (let ()
+    (define-lexer next-token
+      (("integer") 'integer)
+      (("int") 'int)
+      (("if") 'if))
+    (call-with-values
+        (lambda () (next-token "integer" 0))
+      (lambda (token lexeme end) (list token lexeme end)))))
+
+(test-equal "lexer trie preserves skip actions"
+  '(if "if" 3)
+  (let ()
+    (define-lexer next-token
+      ((" ") 'skip)
+      (("if") 'if)
+      (("int") 'int))
+    (call-with-values
+        (lambda () (next-token " if" 0))
       (lambda (token lexeme end) (list token lexeme end)))))
 
 (test-equal "rx quasiquote composition"

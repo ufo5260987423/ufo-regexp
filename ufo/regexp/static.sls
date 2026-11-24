@@ -13,7 +13,7 @@
 (library (ufo regexp static)
   (export
     ;; compile-time macros
-    rx-match rx-match? rx-fold rx-count
+    rx-match rx-match? rx-match-at rx-prefix-match? rx-fold rx-count
     rx-replace rx-replace-all rx-split
     define-rx define-static-regexp
     rx
@@ -92,6 +92,39 @@
          #'(let ((mm m)) (and (mm t s) #t))))
       ((_ pat text) #'(regexp-match? pat text))
       ((_ pat text start) #'(regexp-match? pat text start)))))
+
+(define-syntax rx-match-at
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ pat text pos)
+       (rx-literal? (strip-quote (syntax->datum #'pat)))
+       (call-with-values
+           (lambda () (gen-anchored-searcher
+                       (strip-quote (syntax->datum #'pat))))
+         (lambda (searcher names)
+           (with-syntax ((m (datum->syntax #'rx-match-at searcher))
+                         (t #'text)
+                         (p #'pos)
+                         (ns (datum->syntax #'rx-match-at names)))
+             #'(%rx-do-match m t p ns)))))
+      ((_ pat text pos)
+       #'(let ((m (regexp-match pat text pos)))
+           (and m (= (regexp-match-start m) (max 0 pos)) m))))))
+
+(define-syntax rx-prefix-match?
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ pat text pos)
+       (rx-literal? (strip-quote (syntax->datum #'pat)))
+       (with-syntax ((m (datum->syntax #'rx-prefix-match?
+                          (gen-anchored-boolean-searcher
+                           (strip-quote (syntax->datum #'pat)))))
+                     (t #'text)
+                     (p #'pos))
+         #'(let ((mm m)) (and (mm t p) #t))))
+      ((_ pat text pos)
+       #'(let ((m (regexp-match pat text pos)))
+           (and m (= (regexp-match-start m) (max 0 pos)) #t))))))
 
 (define-syntax rx-fold
   (lambda (stx)
