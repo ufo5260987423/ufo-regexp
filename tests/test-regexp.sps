@@ -4,13 +4,19 @@
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 
-(import (rnrs (6)) (srfi :64 testing) (ufo regexp))
+(import (rnrs (6)) (only (chezscheme) expand interaction-environment)
+        (srfi :64 testing) (ufo regexp))
 
-(define (match-sub re text . group)
-  (let ((m (regexp-match re text)))
-    (and m (apply regexp-match-submatch m group))))
+(define-syntax match-sub
+  (syntax-rules ()
+    ((_ re text group ...)
+     (let ((m (regexp-match re text)))
+       (and m (apply regexp-match-submatch m (list group ...)))))))
 
-(test-begin "ufo-regexp")
+(define (expand-regexp pattern)
+  (expand (list 'regexp pattern) (interaction-environment)))
+
+(test-begin "ufo-regexp macro-only public API")
 
 ;;; ------------------------------------------------------------------
 ;;; Basic matching
@@ -396,46 +402,46 @@
 (test-group "parse errors"
   (test-assert "unterminated group"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "(abc")))
+      (expand-regexp "(abc")))
   (test-assert "unterminated class"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "[abc")))
+      (expand-regexp "[abc")))
   (test-assert "trailing backslash"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "abc\\")))
+      (expand-regexp "abc\\")))
   (test-assert "bad backreference"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "(a)\\2")))
+      (expand-regexp "(a)\\2")))
   (test-assert "unknown named backreference"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "(?<x>a)\\k<y>")))
+      (expand-regexp "(?<x>a)\\k<y>")))
   (test-assert "invalid repetition range"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "a{3,2}")))
+      (expand-regexp "a{3,2}")))
   (test-assert "bad hex escape"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "\\xG0")))
+      (expand-regexp "\\xG0")))
   (test-assert "short hex escape"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "\\x1")))
+      (expand-regexp "\\x1")))
   (test-assert "unterminated group name"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "(?<nameabc")))
+      (expand-regexp "(?<nameabc")))
   (test-assert "SRE backreference out of range"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp '(backref 2))))
+      (expand-regexp '(backref 2))))
   (test-assert "SRE backreference negative"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp '(backref -1))))
+      (expand-regexp '(backref -1))))
   (test-assert "unexpected close paren"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp "a)b")))
+      (expand-regexp "a)b")))
   (test-assert "bad SRE"
     (guard (e ((regexp-parse-error? e) #t) (else #f))
-      (regexp '(frobnicate a))))
+      (expand-regexp '(frobnicate a))))
   (test-assert "error is regexp-error too"
     (guard (e ((regexp-error? e) #t) (else #f))
-      (regexp "[abc"))))
+      (expand-regexp "[abc"))))
 
 (test-group "backtrack limit"
   (test-assert "limit triggers"

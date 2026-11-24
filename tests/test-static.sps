@@ -1,7 +1,6 @@
 #!/usr/bin/env scheme-script
 ;; -*- mode: scheme; coding: utf-8 -*- !#
-;; Equivalence tests: the rx-* macros (compile-time codegen on literal
-;; patterns) must agree with the runtime engine on every case.
+;; Equivalence tests for the public and rx macro APIs on literal patterns.
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 
@@ -208,29 +207,34 @@
   (parameterize ((regexp-backtrack-limit 1))
     (rx-match? "(?:(x+x+)+needle|z+needle)" "zzzneedl")))
 
-;; replace / replace-all / split equivalence (macro vs runtime)
-(define replace-cases
-  '(("b+" "abbbc" "X")
-    ("(\\w+)@(\\w+)" "a@b c@d" "\\2.\\1")
-    ("a" "aba" "[\\0]")
-    ("" "ab" "|")
-    ("(?<x>foo)(?<y>bar)" "foobar" "\\k<y>\\k<x>")
-    ("(a)(b)" "ab" "\\2\\1")
-    ("z" "abc" "Q")
-    ("\\d+" "a1b22" "#")))
+;; replace / replace-all / split equivalence between public macro APIs
+(define-syntax check-replace
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ pat text subst)
+       #'(begin
+           (test-equal "replace public macro == rx macro"
+             (regexp-replace pat text subst)
+             (rx-replace pat text subst))
+           (test-equal "replace-all public macro == rx macro"
+             (regexp-replace-all pat text subst)
+             (rx-replace-all pat text subst)))))))
 
-(for-each
- (lambda (c)
-   (let ((pat (list-ref c 0))
-         (text (list-ref c 1))
-         (subst (list-ref c 2)))
-     (test-equal "replace macro == runtime"
-       (regexp-replace pat text subst)
-       (rx-replace pat text subst))
-     (test-equal "replace-all macro == runtime"
-       (regexp-replace-all pat text subst)
-       (rx-replace-all pat text subst))))
- replace-cases)
+(define-syntax check-replacements
+  (lambda (stx)
+    (syntax-case stx ()
+      ((_ (pat text subst) ...)
+       #'(begin (check-replace pat text subst) ...)))))
+
+(check-replacements
+  ("b+" "abbbc" "X")
+  ("(\\w+)@(\\w+)" "a@b c@d" "\\2.\\1")
+  ("a" "aba" "[\\0]")
+  ("" "ab" "|")
+  ("(?<x>foo)(?<y>bar)" "foobar" "\\k<y>\\k<x>")
+  ("(a)(b)" "ab" "\\2\\1")
+  ("z" "abc" "Q")
+  ("\\d+" "a1b22" "#"))
 
 (test-equal "split macro 1" (regexp-split "," "a,b,,c") (rx-split "," "a,b,,c"))
 (test-equal "split macro 2" (regexp-split "\\s+" " a  b ") (rx-split "\\s+" " a  b "))
@@ -280,11 +284,12 @@
     (define-static-regexp re '(group number (+ numeric)))
     (regexp-match-submatch (regexp-match re "abc123") 'number)))
 
-(test-assert "define-static-regexp falls back for variable patterns"
-  (let ((pattern "[0-9]+"))
-    (let ()
-      (define-static-regexp re pattern)
-      (regexp-match? re "abc123"))))
+(test-assert "define-static-regexp rejects variable patterns"
+  (guard (e (else #t))
+    (let ((pattern "[0-9]+"))
+      (let ()
+        (define-static-regexp re pattern)
+        (regexp-match? re "abc123")))))
 
 (define-syntax check-count
   (lambda (stx)
@@ -313,11 +318,12 @@
   (rx-prefix-match? "[a-z]+" "123abc" 3))
 (test-assert "prefix match does not search ahead"
   (not (rx-prefix-match? "[a-z]+" "123abc" 0)))
-(test-assert "anchored APIs fall back for variable patterns"
-  (let ((pattern "[a-z]+"))
-    (and (rx-prefix-match? pattern "123abc" 3)
-         (not (rx-prefix-match? pattern "123abc" 0))
-         (rx-match-at pattern "123abc" 3))))
+(test-assert "anchored APIs reject variable patterns"
+  (guard (e (else #t))
+    (let ((pattern "[a-z]+"))
+      (and (rx-prefix-match? pattern "123abc" 3)
+           (not (rx-prefix-match? pattern "123abc" 0))
+           (rx-match-at pattern "123abc" 3)))))
 
 (test-assert "lexer tokens"
   (let ()
@@ -406,18 +412,17 @@
   #t
   (rx-match? (rx `(: ,'(: "user" "-") (+ numeric))) "user-1234"))
 
-;; variable patterns fall back to the runtime engine and agree
+;; dynamic patterns are rejected instead of falling back to another engine
 (let ((pat "(a+)(b*)")
       (text "xxaaabby"))
-  (test-equal "fallback match?"
-    (regexp-match? pat text)
-    (rx-match? pat text))
-  (test-equal "fallback fold"
-    (regexp-fold pat (lambda (m n) (+ n 1)) 0 text)
-    (rx-fold pat (lambda (m n) (+ n 1)) 0 text))
-  (test-equal "fallback count"
-    (regexp-fold pat (lambda (m n) (+ n 1)) 0 text)
-    (rx-count pat text)))
+  (test-assert "rx-match? rejects dynamic patterns"
+    (guard (e (else #t)) (rx-match? pat text)))
+  (test-assert "rx-fold rejects dynamic patterns"
+    (guard (e (else #t)) (rx-fold pat (lambda (m n) (+ n 1)) 0 text)))
+  (test-assert "rx-count rejects dynamic patterns"
+    (guard (e (else #t)) (rx-count pat text)))
+  (test-assert "public API rejects dynamic patterns"
+    (guard (e (else #t)) (regexp-match? pat text))))
 
 (let ((runner-fail-count (test-runner-fail-count (test-runner-get))))
   (test-end)

@@ -2,8 +2,8 @@
 ;; Compile-time code generator for ufo-regexp.
 ;;
 ;; Turns an AST into a Scheme datum implementing the same CPS
-;; backtracking protocol as the runtime engine, with specializations
-;; that only code generation can afford:
+;; backtracking protocol, with specializations that only code generation
+;; can afford:
 ;;   - character classes become 256-entry bitmap constants (ASCII),
 ;;     with range fallback for non-ASCII
 ;;   - (char/class)*,+ repetitions become tight named-let scan loops
@@ -67,7 +67,9 @@
                  names-alist))))
 
 (define (rx-literal? datum)
-  (or (string? datum) (char? datum) (pair? datum)))
+  (or (string? datum)
+      (char? datum)
+      (and (pair? datum) (not (eq? (car datum) 'regexp)))))
 
 (define (has-named-groups? names) (pair? names))
 
@@ -868,7 +870,7 @@
 
 ;; parse a replacement template at expansion time; returns a datum
 ;; expression (with `text` and `groups` in scope) producing the
-;; substitution string.  Mirrors the runtime template syntax:
+;; substitution string.  Mirrors the public template syntax:
 ;; backslash-backslash, backslash-digit, backslash-k<name>
 (define (template->datum tmpl names-alist . maybe-mask)
   (let ((n (string-length tmpl))
@@ -1320,8 +1322,6 @@
 
 ;; Datum protocol: matchers and success continuations are all
 ;;   (lambda (pos groups fk) ...)
-;; i.e. CPS with the success continuation baked in (same semantics as
-;; the runtime engine in engine.sls, minus the threading of `text`,
-;; which is closed over).
+;; i.e. CPS with the success continuation baked in, with `text` closed over.
 
 )

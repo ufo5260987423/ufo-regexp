@@ -1,230 +1,318 @@
 ;; -*- mode: scheme; coding: utf-8 -*-
-;; Public API for ufo-regexp.
+;; Public macro-only API for ufo-regexp.
 ;; SPDX-License-Identifier: MIT
 #!r6rs
 
 (library (ufo regexp)
   (export
-    ;; construction
     regexp regexp?
-    ;; matching
     regexp-match regexp-match?
     regexp-match-start regexp-match-end regexp-match-submatch
     regexp-match-names regexp-match-count
-    ;; whole-text utilities
     regexp-replace regexp-replace-all regexp-split regexp-fold
-    ;; engine control
-    regexp-backtrack-limit regexp-use-nfa
-    ;; conditions
+    regexp-backtrack-limit
     &regexp-error &regexp-parse-error &regexp-backtrack-limit
     make-regexp-error make-regexp-parse-error make-regexp-backtrack-limit
     regexp-error? regexp-parse-error? regexp-backtrack-limit?)
   (import (rnrs (6))
+          (for (ufo regexp cgen) expand)
           (ufo regexp ast)
-          (ufo regexp parse)
-          (ufo regexp sre)
           (ufo regexp engine))
 
-;;; ------------------------------------------------------------------
-;;; Construction
-;;; ------------------------------------------------------------------
+  (define regexp? regexp-obj?)
 
-(define regexp? regexp-obj?)
+  (define (%require-regexp pattern who)
+    (if (regexp-obj? pattern)
+        pattern
+        (assertion-violation
+         who
+         "dynamic patterns are unsupported; use a literal pattern with the macro API"
+         pattern)))
 
-(define (regexp pattern)
-  (cond
-    ((regexp-obj? pattern) pattern)
-    ((string? pattern)
-     (let-values (((ast ngroups names) (parse-string pattern)))
-       (let-values (((matcher prefix required) (compile-ast ast ngroups names)))
-         (make-regexp-obj pattern ngroups names
-                          (make-searcher matcher ngroups prefix
-                                         (leading-anchor ast) required)))))
-    ((or (symbol? pattern) (char? pattern) (pair? pattern))
-     (let-values (((ast ngroups names) (sre->ast pattern)))
-       (let-values (((matcher prefix required) (compile-ast ast ngroups names)))
-         (make-regexp-obj pattern ngroups names
-                          (make-searcher matcher ngroups prefix
-                                         (leading-anchor ast) required)))))
-    (else
-     (assertion-violation 'regexp "not a regexp pattern" pattern))))
+  (define-syntax %do-match
+    (syntax-rules ()
+      ((_ m t s ns)
+       (let ((mm m))
+         (let ((r (mm t s)))
+           (and r
+                (let ((groups (cdr r)))
+                  (make-match-obj t
+                                  (car (vector-ref groups 0))
+                                  (car r)
+                                  groups
+                                  ns))))))))
 
-;;; ------------------------------------------------------------------
-;;; Matching
-;;; ------------------------------------------------------------------
+  (define-syntax regexp
+    (lambda (stx)
+      (syntax-case stx ()
+        ((_ pattern)
+         (rx-literal? (strip-quote (syntax->datum #'pattern)))
+         (with-syntax ((m (datum->syntax #'regexp
+                            (gen-regexp-object
+                             (strip-quote (syntax->datum #'pattern))))))
+           #'m))
+        ((_ pattern) #'(%require-regexp pattern 'regexp)))))
 
-(define (regexp-match pattern text . maybe-start)
-  (unless (string? text)
-    (assertion-violation 'regexp-match "text must be a string" text))
-  (let ((re (regexp pattern))
-        (start (if (null? maybe-start) 0 (car maybe-start))))
-    (let ((r ((regexp-obj-matcher re) text start)))
-      (and r
-           ;; group 0 holds (match-start . match-end)
-           (make-match-obj text (car (vector-ref (cdr r) 0)) (car r)
-                           (cdr r) (regexp-obj-names re))))))
+  (define-syntax regexp-match
+    (lambda (stx)
+      (syntax-case stx ()
+        ((_ pattern text)
+         (rx-literal? (strip-quote (syntax->datum #'pattern)))
+         (call-with-values
+             (lambda () (gen-searcher (strip-quote (syntax->datum #'pattern))))
+           (lambda (searcher names)
+             (with-syntax ((m (datum->syntax #'regexp-match searcher))
+                           (t #'text)
+                           (ns (datum->syntax #'regexp-match names)))
+               #'(%do-match m t 0 ns)))))
+        ((_ pattern text start)
+         (rx-literal? (strip-quote (syntax->datum #'pattern)))
+         (call-with-values
+             (lambda () (gen-searcher (strip-quote (syntax->datum #'pattern))))
+           (lambda (searcher names)
+             (with-syntax ((m (datum->syntax #'regexp-match searcher))
+                           (t #'text)
+                           (s #'start)
+                           (ns (datum->syntax #'regexp-match names)))
+               #'(%do-match m t s ns)))))
+        ((_ pattern text) #'(%regexp-match-object pattern text 0))
+        ((_ pattern text start) #'(%regexp-match-object pattern text start)))))
 
-(define (regexp-match? pattern text . maybe-start)
-  (unless (string? text)
-    (assertion-violation 'regexp-match? "text must be a string" text))
-  (let ((re (regexp pattern))
-        (start (if (null? maybe-start) 0 (car maybe-start))))
-    (and ((regexp-obj-matcher re) text start) #t)))
+  (define-syntax regexp-match?
+    (lambda (stx)
+      (syntax-case stx ()
+        ((_ pattern text)
+         (rx-literal? (strip-quote (syntax->datum #'pattern)))
+         (with-syntax ((m (datum->syntax #'regexp-match?
+                            (gen-boolean-searcher
+                             (strip-quote (syntax->datum #'pattern)))))
+                       (t #'text))
+           #'(let ((mm m)) (and (mm t 0) #t))))
+        ((_ pattern text start)
+         (rx-literal? (strip-quote (syntax->datum #'pattern)))
+         (with-syntax ((m (datum->syntax #'regexp-match?
+                            (gen-boolean-searcher
+                             (strip-quote (syntax->datum #'pattern)))))
+                       (t #'text)
+                       (s #'start))
+           #'(let ((mm m)) (and (mm t s) #t))))
+        ((_ pattern text) #'(%regexp-match?-object pattern text 0))
+        ((_ pattern text start) #'(%regexp-match?-object pattern text start)))))
 
-(define (%group-index m group)
-  (let ((idx (resolve-group-index (match-obj-names m) group)))
-    (unless (and idx (< idx (vector-length (match-obj-groups m))))
-      (assertion-violation 'regexp-match "no such group" group))
-    idx))
+  (define-syntax regexp-fold
+    (lambda (stx)
+      (syntax-case stx ()
+        ((_ pattern kons knil text)
+         (rx-literal? (strip-quote (syntax->datum #'pattern)))
+         (call-with-values
+             (lambda () (gen-searcher (strip-quote (syntax->datum #'pattern))))
+           (lambda (searcher names)
+             (with-syntax ((m (datum->syntax #'regexp-fold searcher))
+                           (k #'kons)
+                           (n #'knil)
+                           (t #'text)
+                           (ns (datum->syntax #'regexp-fold names)))
+               #'(let ((mm m))
+                   (let loop ((from 0) (acc n))
+                     (let ((r (mm t from)))
+                       (if (not r)
+                           acc
+                           (let* ((groups (cdr r))
+                                  (start (car (vector-ref groups 0)))
+                                  (end (car r)))
+                             (loop (if (= start end) (+ end 1) end)
+                                   (k (make-match-obj t start end groups ns)
+                                      acc)))))))))))
+        ((_ pattern kons knil text)
+         #'(%regexp-fold-object pattern kons knil text)))))
 
-(define (%group m group)
-  (vector-ref (match-obj-groups m) (%group-index m group)))
+  (define-syntax regexp-replace
+    (lambda (stx)
+      (syntax-case stx ()
+        ((_ pattern text subst)
+         (and (rx-literal? (strip-quote (syntax->datum #'pattern)))
+              (string? (strip-quote (syntax->datum #'subst))))
+         (with-syntax ((f (datum->syntax #'regexp-replace
+                            (gen-replace
+                             (strip-quote (syntax->datum #'pattern))
+                             (strip-quote (syntax->datum #'subst)))))
+                       (t #'text))
+           #'(let ((ff f)) (ff t))))
+        ((_ pattern text subst)
+         #'(%regexp-replace-object (regexp pattern) text subst)))))
 
-(define (regexp-match-start m . maybe-group)
-  (let ((g (%group m (if (null? maybe-group) 0 (car maybe-group)))))
-    (and g (car g))))
+  (define-syntax regexp-replace-all
+    (lambda (stx)
+      (syntax-case stx ()
+        ((_ pattern text subst)
+         (and (rx-literal? (strip-quote (syntax->datum #'pattern)))
+              (string? (strip-quote (syntax->datum #'subst))))
+         (with-syntax ((f (datum->syntax #'regexp-replace-all
+                            (gen-replace-all
+                             (strip-quote (syntax->datum #'pattern))
+                             (strip-quote (syntax->datum #'subst)))))
+                       (t #'text))
+           #'(let ((ff f)) (ff t))))
+        ((_ pattern text subst)
+         #'(%regexp-replace-all-object (regexp pattern) text subst)))))
 
-(define (regexp-match-end m . maybe-group)
-  (let ((g (%group m (if (null? maybe-group) 0 (car maybe-group)))))
-    (and g (cdr g))))
+  (define-syntax regexp-split
+    (lambda (stx)
+      (syntax-case stx ()
+        ((_ pattern text)
+         (rx-literal? (strip-quote (syntax->datum #'pattern)))
+         (with-syntax ((f (datum->syntax #'regexp-split
+                            (gen-split (strip-quote (syntax->datum #'pattern)))))
+                       (t #'text))
+           #'(let ((ff f)) (ff t))))
+        ((_ pattern text) #'(%regexp-split-object pattern text)))))
 
-(define (regexp-match-submatch m . maybe-group)
-  (let ((g (%group m (if (null? maybe-group) 0 (car maybe-group)))))
-    (and g (substring (match-obj-text m) (car g) (cdr g)))))
+  (define (%regexp-match-object pattern text start)
+    (unless (string? text)
+      (assertion-violation 'regexp-match "text must be a string" text))
+    (let ((re (%require-regexp pattern 'regexp-match)))
+      (let ((r ((regexp-obj-matcher re) text start)))
+        (and r
+             (make-match-obj text (car (vector-ref (cdr r) 0)) (car r)
+                             (cdr r) (regexp-obj-names re))))))
 
-(define (regexp-match-count m)
-  (vector-length (match-obj-groups m)))
+  (define (%regexp-match?-object pattern text start)
+    (unless (string? text)
+      (assertion-violation 'regexp-match? "text must be a string" text))
+    (let ((re (%require-regexp pattern 'regexp-match?)))
+      (and ((regexp-obj-matcher re) text start) #t)))
 
-(define (regexp-match-names m)
-  (map car (match-obj-names m)))
+  (define (%group-index m group)
+    (let ((idx (resolve-group-index (match-obj-names m) group)))
+      (unless (and idx (< idx (vector-length (match-obj-groups m))))
+        (assertion-violation 'regexp-match "no such group" group))
+      idx))
 
-;;; ------------------------------------------------------------------
-;;; Helpers
-;;; ------------------------------------------------------------------
+  (define (%group m group)
+    (vector-ref (match-obj-groups m) (%group-index m group)))
 
-(define (substring-to-end text start)
-  (substring text start (string-length text)))
+  (define (regexp-match-start m . maybe-group)
+    (let ((g (%group m (if (null? maybe-group) 0 (car maybe-group)))))
+      (and g (car g))))
 
-;;; ------------------------------------------------------------------
-;;; Substitution templates
-;;; ------------------------------------------------------------------
+  (define (regexp-match-end m . maybe-group)
+    (let ((g (%group m (if (null? maybe-group) 0 (car maybe-group)))))
+      (and g (cdr g))))
 
-;; subst may be:
-;;   - a string: supports \\, \0, \1..\9, \k<name>
-;;   - a procedure: called with the match object
-(define (expand-subst subst m)
-  (cond
-    ((procedure? subst) (subst m))
-    ((string? subst) (expand-template subst m))
-    (else (assertion-violation 'regexp-replace
-                               "substitution must be a string or procedure"
-                               subst))))
+  (define (regexp-match-submatch m . maybe-group)
+    (let ((g (%group m (if (null? maybe-group) 0 (car maybe-group)))))
+      (and g (substring (match-obj-text m) (car g) (cdr g)))))
 
-(define (expand-template tmpl m)
-  (let ((n (string-length tmpl)))
-    (let loop ((i 0) (chars '()))
-      (if (>= i n)
-          (list->string (reverse chars))
-          (let ((c (string-ref tmpl i)))
-            (if (char=? c #\\)
-                (cond
-                  ((>= (+ i 1) n)
-                   (loop (+ i 1) (cons c chars)))
-                  ((char=? (string-ref tmpl (+ i 1)) #\\)
-                   (loop (+ i 2) (cons #\\ chars)))
-                  ((char=? (string-ref tmpl (+ i 1)) #\k)
-                   ;; \k<name>; skip "\k<"
-                   (let scan ((j (+ i 3)) (acc '()))
-                     (cond ((>= j n)
-                            (assertion-violation 'regexp-replace
-                                                 "bad \\k<name> in template"))
-                           ((char=? (string-ref tmpl j) #\>)
-                            (let* ((name (string->symbol
-                                          (list->string (reverse acc))))
-                                   (s (regexp-match-submatch m name)))
-                              (unless s
-                                (assertion-violation 'regexp-replace
-                                                     "unknown group in template"
-                                                     name))
-                              (loop (+ j 1)
-                                    (append (reverse (string->list s)) chars))))
-                           (else (scan (+ j 1) (cons (string-ref tmpl j) acc))))))
-                  ((char-numeric? (string-ref tmpl (+ i 1)))
-                   (let* ((idx (- (char->integer (string-ref tmpl (+ i 1))) 48))
-                          (s (regexp-match-submatch m idx)))
-                     (unless s
-                       (assertion-violation 'regexp-replace
-                                            "group did not participate in template"
-                                            idx))
-                     (loop (+ i 2)
-                           (append (reverse (string->list s)) chars))))
-                  (else
-                   (loop (+ i 1) (cons c chars))))
-                (loop (+ i 1) (cons c chars))))))))
+  (define (regexp-match-count m)
+    (vector-length (match-obj-groups m)))
 
-;;; ------------------------------------------------------------------
-;;; replace / split / fold
-;;; ------------------------------------------------------------------
+  (define (regexp-match-names m)
+    (map car (match-obj-names m)))
 
-(define (regexp-replace pattern text subst)
-  (let ((m (regexp-match pattern text)))
-    (if (not m)
-        text
-        (string-append
-         (substring text 0 (match-obj-start m))
-         (expand-subst subst m)
-         (substring-to-end text (match-obj-end m))))))
+  (define (substring-to-end text start)
+    (substring text start (string-length text)))
 
-(define (regexp-replace-all pattern text subst)
-  (let ((re (regexp pattern)))
-    (let loop ((fstart 0) (from 0) (parts '()))
-      (let ((m (regexp-match re text from)))
-        (if (not m)
-            (apply string-append
-                   (reverse (cons (substring-to-end text fstart) parts)))
-            (let ((ms (match-obj-start m))
-                  (me (match-obj-end m)))
-              (if (= ms me)
-                  ;; zero-length match: consume one char to make progress
-                  (if (< ms (string-length text))
-                      (loop (+ ms 1) (+ ms 1)
-                            (cons (expand-subst subst m)
-                                  (cons (substring text fstart (+ ms 1))
-                                        parts)))
-                      (apply string-append
-                             (reverse (cons (expand-subst subst m)
-                                            (cons (substring text fstart ms)
-                                                  parts)))))
-                  (loop me me
-                        (cons (expand-subst subst m)
-                              (cons (substring text fstart ms)
-                                    parts))))))))))
+  (define (expand-subst subst m)
+    (cond ((procedure? subst) (subst m))
+          ((string? subst) (expand-template subst m))
+          (else (assertion-violation 'regexp-replace
+                                     "subst must be a string or procedure"
+                                     subst))))
 
-(define (regexp-split pattern text)
-  ;; Zero-length matches are not treated as delimiters.
-  (let ((re (regexp pattern)))
-    (let loop ((fstart 0) (from 0) (acc '()))
-      (let ((m (regexp-match re text from)))
-        (cond
-          ((not m)
-           (reverse (cons (substring-to-end text fstart) acc)))
-          ((= (match-obj-start m) (match-obj-end m))
-           ;; zero-length match: ignore, advance search
-           (loop fstart (+ (match-obj-end m) 1) acc))
-          (else
-           (loop (match-obj-end m)
-                 (match-obj-end m)
-                 (cons (substring text fstart (match-obj-start m)) acc))))))))
+  (define (expand-template tmpl m)
+    (let ((n (string-length tmpl)))
+      (let loop ((i 0) (chars '()))
+        (if (>= i n)
+            (list->string (reverse chars))
+            (let ((c (string-ref tmpl i)))
+              (if (char=? c #\\)
+                  (cond
+                    ((>= (+ i 1) n)
+                     (loop (+ i 1) (cons c chars)))
+                    ((char=? (string-ref tmpl (+ i 1)) #\\)
+                     (loop (+ i 2) (cons #\\ chars)))
+                    ((char=? (string-ref tmpl (+ i 1)) #\k)
+                     (let scan ((j (+ i 3)) (acc '()))
+                       (cond ((>= j n)
+                              (assertion-violation 'regexp-replace
+                                                   "bad \\k<name> in template" tmpl))
+                             ((char=? (string-ref tmpl j) #\>)
+                              (let* ((name (string->symbol
+                                            (list->string (reverse acc))))
+                                     (s (regexp-match-submatch m name)))
+                                (unless s
+                                  (assertion-violation
+                                   'regexp-replace "unknown group in template" name))
+                                (loop (+ j 1)
+                                      (append (reverse (string->list s)) chars))))
+                             (else (scan (+ j 1)
+                                         (cons (string-ref tmpl j) acc))))))
+                    ((char-numeric? (string-ref tmpl (+ i 1)))
+                     (let* ((idx (- (char->integer (string-ref tmpl (+ i 1))) 48))
+                            (s (regexp-match-submatch m idx)))
+                       (unless s
+                         (assertion-violation 'regexp-replace
+                                              "group did not participate in template"
+                                              idx))
+                       (loop (+ i 2)
+                             (append (reverse (string->list s)) chars))))
+                    (else
+                     (loop (+ i 1) (cons c chars))))
+                  (loop (+ i 1) (cons c chars))))))))
 
-(define (regexp-fold pattern kons knil text)
-  (let ((re (regexp pattern)))
-    (let loop ((from 0) (acc knil))
-      (let ((m (regexp-match re text from)))
-        (if (not m)
-            acc
-            (loop (if (= (match-obj-start m) (match-obj-end m))
-                      (+ (match-obj-end m) 1)
-                      (match-obj-end m))
-                  (kons m acc)))))))
+  (define (%regexp-replace-object pattern text subst)
+    (let ((m (%regexp-match-object pattern text 0)))
+      (if (not m)
+          text
+          (string-append
+           (substring text 0 (match-obj-start m))
+           (expand-subst subst m)
+           (substring-to-end text (match-obj-end m))))))
+
+  (define (%regexp-replace-all-object pattern text subst)
+    (let ((re (%require-regexp pattern 'regexp-replace-all)))
+      (let loop ((fstart 0) (from 0) (parts '()))
+        (let ((m (%regexp-match-object re text from)))
+          (if (not m)
+              (apply string-append
+                     (reverse (cons (substring-to-end text fstart) parts)))
+              (let ((ms (match-obj-start m))
+                    (me (match-obj-end m)))
+                (if (= ms me)
+                    (if (< ms (string-length text))
+                        (loop (+ ms 1) (+ ms 1)
+                              (cons (expand-subst subst m)
+                                    (cons (substring text fstart (+ ms 1)) parts)))
+                        (apply string-append
+                               (reverse (cons (expand-subst subst m)
+                                              (cons (substring text fstart ms)
+                                                    parts)))))
+                    (loop me me
+                          (cons (expand-subst subst m)
+                                (cons (substring text fstart ms) parts))))))))))
+
+  (define (%regexp-split-object pattern text)
+    (let ((re (%require-regexp pattern 'regexp-split)))
+      (let loop ((fstart 0) (from 0) (acc '()))
+        (let ((m (%regexp-match-object re text from)))
+          (cond
+            ((not m)
+             (reverse (cons (substring-to-end text fstart) acc)))
+            ((= (match-obj-start m) (match-obj-end m))
+             (loop fstart (+ (match-obj-end m) 1) acc))
+            (else
+             (loop (match-obj-end m) (match-obj-end m)
+                   (cons (substring text fstart (match-obj-start m)) acc))))))))
+
+  (define (%regexp-fold-object pattern kons knil text)
+    (let ((re (%require-regexp pattern 'regexp-fold)))
+      (let loop ((from 0) (acc knil))
+        (let ((m (%regexp-match-object re text from)))
+          (if (not m)
+              acc
+              (loop (if (= (match-obj-start m) (match-obj-end m))
+                        (+ (match-obj-end m) 1)
+                        (match-obj-end m))
+                    (kons m acc)))))))
 
 )

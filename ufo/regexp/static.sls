@@ -4,8 +4,8 @@
 ;; (rx-match "a(b+)c" text), (rx-match? pat text), (rx-fold pat kons
 ;; knil text): when the pattern is a literal (string or quoted SRE),
 ;; the pattern is parsed and compiled to specialized matcher code at
-;; macro-expansion time.  Variable patterns transparently fall back
-;; to the runtime engine.
+;; macro-expansion time.  Dynamic patterns are rejected; there is no
+;; runtime regexp compiler.
 ;;
 ;; SPDX-License-Identifier: MIT
 #!r6rs
@@ -22,7 +22,7 @@
     regexp-match-start regexp-match-end regexp-match-submatch
     regexp-match-names regexp-match-count
     regexp-replace regexp-replace-all regexp-split regexp-fold
-    regexp-backtrack-limit regexp-use-nfa
+    regexp-backtrack-limit
     &regexp-error &regexp-parse-error &regexp-backtrack-limit
     make-regexp-error make-regexp-parse-error make-regexp-backtrack-limit
     regexp-error? regexp-parse-error? regexp-backtrack-limit?)

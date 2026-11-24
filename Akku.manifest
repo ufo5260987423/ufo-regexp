@@ -7,7 +7,7 @@
    "A regular expression library with a PCRE-like string syntax and an"
    "SRFI-115-style SRE syntax. Features captures, named groups, backreferences,"
    "greedy/lazy quantifiers, bounded repetition {m,n}, lookahead assertions and"
-   "a bounded backtracking engine with match, replace, split and fold APIs.")
+   "macro-compiled matchers with match, replace, split and fold APIs.")
   (authors "ufo")
   (license "MIT")
   (depends ("chez-srfi" ">=0.0.0-akku <1.0.0"))

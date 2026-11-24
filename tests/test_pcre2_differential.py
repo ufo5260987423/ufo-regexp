@@ -98,35 +98,31 @@ class Pcre2:
             self.lib.pcre2_code_free_8(code)
 
 
-def runtime_results(cases):
-    definitions = "".join(
-        "    (list %d %s %s)\n" % (index, scheme_string(pattern), scheme_string(text))
+def macro_results(cases):
+    calls = "".join(
+        "(report %d (regexp-match %s %s))\n" %
+        (index, scheme_string(pattern), scheme_string(text))
         for index, (pattern, text) in enumerate(cases)
     )
     program = r'''#!r6rs
 (import (rnrs (6)) (ufo regexp))
-(define cases (list
-''' + definitions + r'''))
-(for-each
- (lambda (case)
-   (let ((match (regexp-match (list-ref case 1) (list-ref case 2))))
-     (display (car case))
-     (if (not match)
-         (display " -1")
-         (let ((count (regexp-match-count match)))
-           (display " ") (display count)
-           (let loop ((index 0))
-             (when (< index count)
-               (let ((start (regexp-match-start match index))
-                     (end (regexp-match-end match index)))
-                 (display " ")
-                 (display (if start start -1))
-                 (display " ")
-                 (display (if end end -1)))
-               (loop (+ index 1))))))
-     (newline)))
- cases)
-'''
+(define (report index match)
+  (display index)
+  (if (not match)
+      (display " -1")
+      (let ((count (regexp-match-count match)))
+        (display " ") (display count)
+        (let loop ((group 0))
+          (when (< group count)
+            (let ((start (regexp-match-start match group))
+                  (end (regexp-match-end match group)))
+              (display " ")
+              (display (if start start -1))
+              (display " ")
+              (display (if end end -1)))
+            (loop (+ group 1))))))
+  (newline))
+''' + calls
     with tempfile.TemporaryDirectory(prefix=".pcre2-diff-", dir=ROOT / "tests") as directory:
         script = Path(directory) / "oracle.sps"
         script.write_text(program, encoding="utf-8")
@@ -190,7 +186,7 @@ def minimize_failure(pattern, text, pcre2):
         budget[0] -= 1
         try:
             expected = pcre2.match(candidate_pattern, candidate_text)
-            actual = runtime_results([(candidate_pattern, candidate_text)])[0]
+            actual = macro_results([(candidate_pattern, candidate_text)])[0]
         except (RuntimeError, UnicodeError):
             return False
         return expected != actual
@@ -207,7 +203,7 @@ def minimize_failure(pattern, text, pcre2):
 def main():
     cases = generate_cases()
     pcre2 = Pcre2()
-    scheme = runtime_results(cases)
+    scheme = macro_results(cases)
     failures = []
     for index, (pattern, text) in enumerate(cases):
         expected = pcre2.match(pattern, text)
@@ -220,7 +216,7 @@ def main():
     if failures:
         pattern, text = minimize_failure(failures[0][0], failures[0][1], pcre2)
         print("Minimal failure: %r on %r\n  PCRE2: %r\n  Scheme: %r" %
-              (pattern, text, pcre2.match(pattern, text), runtime_results([(pattern, text)])[0]))
+              (pattern, text, pcre2.match(pattern, text), macro_results([(pattern, text)])[0]))
         print("PCRE2 differential: %d/%d cases failed" % (len(failures), len(cases)))
         return 1
     print("PCRE2 differential: %d cases passed" % len(cases))
