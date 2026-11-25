@@ -141,7 +141,13 @@
                          (k #'kons)
                          (n #'knil)
                          (t #'text)
-                         (ns (datum->syntax #'rx-fold names)))
+                         (ns (datum->syntax #'rx-fold names))
+                         (next (datum->syntax
+                                 #'rx-fold
+                                 (if (pattern-nullable?
+                                      (strip-quote (syntax->datum #'pat)))
+                                     '(if (= start end) (+ end 1) end)
+                                     'end))))
              (if span?
                  #'(let ((mm m) (start-box (make-vector 1 0)))
                      (let loop ((from 0) (acc n))
@@ -150,7 +156,7 @@
                              acc
                              (let ((start (vector-ref start-box 0))
                                    (end r))
-                               (loop (if (= start end) (+ end 1) end)
+                               (loop next
                                      (k #f acc)))))))
                  #'(let ((mm m))
                      (let loop ((from 0) (acc n))
@@ -160,7 +166,7 @@
                              (let* ((groups (cdr r))
                                     (start (car (vector-ref groups 0)))
                                     (end (car r)))
-                               (loop (if (= start end) (+ end 1) end)
+                               (loop next
                                      (k (make-match-obj t start end
                                                         groups ns)
                                         acc))))))))))))
@@ -174,7 +180,13 @@
        (with-syntax ((m (datum->syntax #'rx-count
                           (gen-span-searcher
                            (strip-quote (syntax->datum #'pat)))))
-                     (t #'text))
+                     (t #'text)
+                     (next (datum->syntax
+                             #'rx-count
+                             (if (pattern-nullable?
+                                  (strip-quote (syntax->datum #'pat)))
+                                 '(if (= start end) (+ end 1) end)
+                                 'end))))
          #'(let ((mm m)
                  (input t)
                  (start-box (make-vector 1 0)))
@@ -184,7 +196,7 @@
                      count
                      (let ((start (vector-ref start-box 0))
                            (end r))
-                       (loop (if (= start end) (+ end 1) end)
+                       (loop next
                              (+ count 1)))))))))
       ((_ pat text)
        #'(regexp-fold pat (lambda (m n) (+ n 1)) 0 text)))))

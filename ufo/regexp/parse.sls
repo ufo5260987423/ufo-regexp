@@ -47,7 +47,7 @@
     (define (flag? name) (memq name flags))
     (define (literal-char c)
       (if (flag? 'caseless)
-          ($class (charset-case-fold (charset-of-char c)))
+          (list '$class (charset-case-fold (charset-of-char c)) 'literal-ci)
           ($char c)))
 
     ;; -- read a run of digits ------------------------------------------

@@ -11,6 +11,7 @@ FILES = {
     "derived": "DerivedCoreProperties.txt",
     "proplist": "PropList.txt",
     "emoji": "emoji/emoji-data.txt",
+    "casefold": "CaseFolding.txt",
 }
 
 
@@ -79,6 +80,42 @@ def general_categories():
     return table
 
 
+def case_fold_groups(text):
+    parent = {}
+
+    def find(code):
+        parent.setdefault(code, code)
+        while parent[code] != code:
+            parent[code] = parent[parent[code]]
+            code = parent[code]
+        return code
+
+    def union(left, right):
+        left, right = find(left), find(right)
+        if left != right:
+            if left > right:
+                left, right = right, left
+            parent[right] = left
+
+    for line in text.splitlines():
+        fields = line.split("#", 1)[0].strip().split(";")
+        if len(fields) < 3:
+            continue
+        status = fields[1].strip()
+        if status not in ("C", "S"):
+            continue
+        source = int(fields[0].strip(), 16)
+        mapping = [int(code, 16) for code in fields[2].split()]
+        if len(mapping) == 1:
+            union(source, mapping[0])
+    groups = {}
+    for code in parent:
+        groups.setdefault(find(code), []).append(code)
+    return [sorted(group) for group in
+            sorted(groups.values(), key=lambda group: min(group))
+            if len(group) > 1]
+
+
 def merge_tables(*tables):
     result = {}
     for table in tables:
@@ -89,6 +126,14 @@ def merge_tables(*tables):
 
 def scheme_ranges(ranges):
     return "(" + " ".join("(%d . %d)" % item for item in merge(ranges)) + ")"
+
+
+def emit_case_fold_groups(groups):
+    rows = ["(define unicode-case-fold-data\n  '("]
+    for group in groups:
+        rows.append("    (" + " ".join(str(code) for code in group) + ")")
+    rows.append("))")
+    return "\n".join(rows)
 
 
 def emit_table(name, table):
@@ -120,7 +165,7 @@ def main():
 
 (library (ufo regexp unicode-data)
   (export unicode-general-category-data unicode-script-data
-          unicode-binary-property-data)
+          unicode-binary-property-data unicode-case-fold-data)
   (import (rnrs (6)))
 
 """ % VERSION
@@ -128,6 +173,7 @@ def main():
         emit_table("unicode-general-category-data", general_categories()),
         emit_table("unicode-script-data", scripts),
         emit_table("unicode-binary-property-data", binary),
+        emit_case_fold_groups(case_fold_groups(download("casefold"))),
     ])
     args.output.write_text(header + body + "\n)\n", encoding="utf-8")
     print("wrote %s (Unicode %s)" % (args.output, VERSION))

@@ -45,6 +45,7 @@
           gen-match-expansion
           gen-fold-expansion
           rx-literal?
+          pattern-nullable?
           has-named-groups?)
   (import (rnrs (6))
           (only (srfi :13 strings) string-index)
@@ -148,7 +149,7 @@
     (($char $any $class) #f)
     (($seq) (for-all nullable? (cdr node)))
     (($alt) (exists nullable? (cdr node)))
-    (($rep) (= (caddr node) 0))
+    (($rep) (or (= (caddr node) 0) (nullable? (cadr node))))
     (($group $atomic) (nullable? (cadr node)))
     (else #f)))
 
@@ -265,6 +266,7 @@
               (vector-fill! flags #t))
             flags))
          (prefix (literal-prefix ast))
+         (ci-prefix (and (not prefix) (caseless-literal-prefix ast)))
          (anchor (leading-anchor ast))
          (required
           (and (not (ast-any?
@@ -280,6 +282,20 @@
          (recursion-count 0)
          (recursion-env '())
          (recursion-defs '())
+         (recursion-tracking
+          (cond
+            ((ast-any? (lambda (n)
+                         (and (eq? (car n) '$condition)
+                              (eq? (caadr n) 'recurse)
+                              (positive? (cadadr n))))
+                       ast)
+             'groups)
+            ((ast-any? (lambda (n)
+                         (and (eq? (car n) '$condition)
+                              (eq? (caadr n) 'recurse)))
+                       ast)
+             'depth)
+            (else #f)))
          (tick (if (catastrophe-free? ast) '#f tick-action))
          (accept (if full-result? accept-action accept-end-action)))
 
@@ -547,74 +563,138 @@
                            (,fail-name)
                            (,k ,pos-name groups ,fail-name))))))))
         (($lookbehind)
-         (let* ((positive? (caddr node))
-                (width (cadddr node))
-                (pos-name (new-gpos!))
-                (fail-name (new-look-fail!))
-                (mb (emit-node (cadr node)
-                               `(lambda (pos2 groups2 fk2)
-                                  (if (= pos2 ,pos-name)
-                                      (if ,positive?
-                                          (,k ,pos-name groups2 fk2)
-                                          (,fail-name))
-                                      (fk2))))))
-           `(lambda (,pos-name groups fk)
-              (let ((,fail-name fk))
-                (if (>= ,pos-name ,width)
-                    (,mb (- ,pos-name ,width) groups
-                         (lambda ()
-                           (if ,positive?
-                               (,fail-name)
-                               (,k ,pos-name groups ,fail-name))))
-                    (if ,positive?
-                        (,fail-name)
-                        (,k ,pos-name groups ,fail-name)))))))
+         (let ((literal (fixed-string (cadr node))))
+           (if literal
+               (let* ((positive? (caddr node))
+                      (width (string-length literal))
+                      (pos-name (new-gpos!))
+                      (fail-name (new-look-fail!))
+                      (matches
+                       `(and (>= ,pos-name ,width)
+                             (let loop ((i 0))
+                               (or (>= i ,width)
+                                   (and (char=? (string-ref text
+                                                             (+ ,pos-name ,(- width) i))
+                                                (string-ref ,literal i))
+                                        (loop (+ i 1))))))))
+                 `(lambda (,pos-name groups fk)
+                    (let ((,fail-name fk))
+                      (if ,matches
+                          ,(if positive?
+                               `(,k ,pos-name groups ,fail-name)
+                               `(,fail-name))
+                          ,(if positive?
+                               `(,fail-name)
+                               `(,k ,pos-name groups ,fail-name))))))
+               (let* ((positive? (caddr node))
+                      (width (cadddr node))
+                      (pos-name (new-gpos!))
+                      (fail-name (new-look-fail!))
+                      (mb (emit-node (cadr node)
+                                     `(lambda (pos2 groups2 fk2)
+                                        (if (= pos2 ,pos-name)
+                                            (if ,positive?
+                                                (,k ,pos-name groups2 fk2)
+                                                (,fail-name))
+                                            (fk2))))))
+                 `(lambda (,pos-name groups fk)
+                    (let ((,fail-name fk))
+                      (if (>= ,pos-name ,width)
+                          (,mb (- ,pos-name ,width) groups
+                               (lambda ()
+                                 (if ,positive?
+                                     (,fail-name)
+                                     (,k ,pos-name groups ,fail-name))))
+                          (if ,positive?
+                              (,fail-name)
+                              (,k ,pos-name groups ,fail-name)))))))))
         (else (assertion-violation 'emit-node "unknown AST node" node))))
+
+    (define (collect-captures node)
+      (cond ((not (pair? node)) '())
+            ((eq? (car node) '$group)
+             (cons (caddr node)
+                   (let loop ((children (cdr node)) (out '()))
+                     (cond ((pair? children)
+                            (loop (cdr children)
+                                  (append (collect-captures (car children)) out)))
+                           (else out)))))
+            (else
+             (let loop ((children (cdr node)) (out '()))
+               (cond ((pair? children)
+                      (loop (cdr children)
+                            (append (collect-captures (car children)) out)))
+                     (else out))))))
+
+    (define (atomic-captures node)
+      (if (ast-any? (lambda (n) (eq? (car n) '$recurse)) node)
+          (let loop ((i 1) (out '()))
+            (cond ((= i ngroups) (reverse out))
+                  ((vector-ref capture-mask i)
+                   (loop (+ i 1) (cons i out)))
+                  (else (loop (+ i 1) out))))
+          (let loop ((candidates (collect-captures node)) (out '()))
+            (if (null? candidates)
+                (reverse out)
+                (let ((index (car candidates)))
+                  (if (and (vector-ref capture-mask index)
+                           (not (memv index out)))
+                      (loop (cdr candidates) (cons index out))
+                      (loop (cdr candidates) out)))))))
 
     (define (emit-atomic node k)
       (let* ((fail-name (new-look-fail!))
-             (old-groups (new-gpos!))
-             (old-slots (new-gpos!))
+             (indices (atomic-captures node))
+             (old-state (new-gpos!))
              (restore
               (lambda (groups-name)
                 `(begin
-                   (let loop ((i 0))
-                     (when (< i ,ngroups)
-                       (vector-set! ,groups-name i (vector-ref ,old-groups i))
-                       (loop (+ i 1))))
-                   (let loop ((i 0))
-                     (when (< i ,(* 2 ngroups))
-                       (vector-set! slots i (vector-ref ,old-slots i))
-                       (loop (+ i 1)))))))
-             (copy
-              (lambda (source destination count)
-                `(let loop ((i 0))
-                   (when (< i ,count)
-                     (vector-set! ,destination i (vector-ref ,source i))
-                     (loop (+ i 1))))))
+                   ,@(map (lambda (index slot)
+                            `(begin
+                              (vector-set! ,groups-name ,index
+                                           (vector-ref ,old-state ,slot))
+                              (vector-set! slots ,(* index 2)
+                                           (vector-ref ,old-state ,(+ slot 1)))
+                              (vector-set! slots ,(+ (* index 2) 1)
+                                           (vector-ref ,old-state ,(+ slot 2)))))
+                          indices
+                          (let loop ((i 0) (out '()))
+                            (if (= i (length indices))
+                                (reverse out)
+                                (loop (+ i 1) (cons (* i 3) out))))))))
              (success
-              (if capture-state?
+              (if (null? indices)
+                  `(lambda (pos2 groups2 fk2)
+                     (,k pos2 groups2 ,fail-name))
                   `(lambda (pos2 groups2 fk2)
                      (,k pos2 groups2
                          (lambda ()
                            ,(restore 'groups2)
-                           (,fail-name))))
-                  `(lambda (pos2 groups2 fk2)
-                     (,k pos2 groups2 ,fail-name))))
+                           (,fail-name))))))
              (m (emit-node node success)))
-        (if capture-state?
+        (if (null? indices)
             `(lambda (pos groups ,fail-name)
-               (let ((,old-groups (make-vector ,ngroups #f))
-                     (,old-slots (make-vector ,(* 2 ngroups) #f)))
+               (,m pos groups ,fail-name))
+            `(lambda (pos groups ,fail-name)
+               (let ((,old-state (make-vector ,(* 3 (length indices)) #f)))
                  (begin
-                   ,(copy 'groups old-groups ngroups)
-                   ,(copy 'slots old-slots (* 2 ngroups))
+                   ,@(map (lambda (index slot)
+                            `(begin
+                              (vector-set! ,old-state ,slot
+                                           (vector-ref groups ,index))
+                              (vector-set! ,old-state ,(+ slot 1)
+                                           (vector-ref slots ,(* index 2)))
+                              (vector-set! ,old-state ,(+ slot 2)
+                                           (vector-ref slots ,(+ (* index 2) 1)))))
+                          indices
+                          (let loop ((i 0) (out '()))
+                            (if (= i (length indices))
+                                (reverse out)
+                                (loop (+ i 1) (cons (* i 3) out)))))
                    (,m pos groups
                        (lambda ()
                          ,(restore 'groups)
-                         (,fail-name))))))
-            `(lambda (pos groups ,fail-name)
-               (,m pos groups ,fail-name)))))
+                         (,fail-name)))))))))
 
     (define (find-group node index)
       (cond ((not (pair? node)) #f)
@@ -662,18 +742,35 @@
       (let ((name (recursion-name key)))
         `(lambda (pos groups fk)
            (begin ,tick
-             (let ((old active-calls))
-               (set! active-calls (cons ,key old))
-               (,name pos groups
-                      (lambda ()
-                        (set! active-calls old)
-                        (fk))
-                      (lambda (pos2 groups2 fk2)
-                        (set! active-calls old)
-                        (,k pos2 groups2
-                            (lambda ()
-                              (set! active-calls (cons ,key old))
-                              (fk2))))))))))
+             ,(cond
+                ((not recursion-tracking)
+                 `(,name pos groups fk ,k))
+                ((eq? recursion-tracking 'depth)
+                 `(let ((old active-calls))
+                    (set! active-calls (+ old 1))
+                    (,name pos groups
+                           (lambda ()
+                             (set! active-calls old)
+                             (fk))
+                           (lambda (pos2 groups2 fk2)
+                             (set! active-calls old)
+                             (,k pos2 groups2
+                                 (lambda ()
+                                   (set! active-calls (+ old 1))
+                                   (fk2)))))))
+                (else
+                 `(let ((old active-calls))
+                    (set! active-calls (cons ,key old))
+                    (,name pos groups
+                           (lambda ()
+                             (set! active-calls old)
+                             (fk))
+                           (lambda (pos2 groups2 fk2)
+                             (set! active-calls old)
+                             (,k pos2 groups2
+                                 (lambda ()
+                                   (set! active-calls (cons ,key old))
+                                   (fk2))))))))))))
 
     (define (emit-condition node k)
       (let ((test (cadr node))
@@ -688,7 +785,11 @@
           ((recurse)
            `(lambda (pos groups fk)
               (if ,(if (zero? (cadr test))
-                       '(pair? active-calls)
+                       (cond ((eq? recursion-tracking 'depth)
+                              '(positive? active-calls))
+                             ((eq? recursion-tracking 'groups)
+                              '(pair? active-calls))
+                             (else #f))
                        `(memv ,(cadr test) active-calls))
                   (,yes pos groups fk)
                   (,no pos groups fk))))
@@ -1033,6 +1134,67 @@
                         (else (search (+ p 1) (+ misses 1))))))
                (else (search (+ p 1) misses)))))
 
+    (define (emit-ci-prefix-search prefix try-expr)
+      (let* ((plen (length prefix))
+             (sets (list->vector prefix))
+             (shifts (make-bmh-ci-table prefix))
+             (failures (make-kmp-ci-table prefix))
+             (first-pred (class-pred (car prefix)))
+             (last-pred (class-pred (list-ref prefix (- plen 1))))
+             (anchor-test
+              (if (eq? anchor 'bol)
+                  '(or (zero? q)
+                       (char=? #\newline (string-ref text (- q 1))))
+                  #t))
+             (prefix-test
+              (let check ((i 1))
+                (if (= i plen)
+                    #t
+                    `(and (,(class-pred (list-ref prefix i))
+                           (string-ref text (+ q ,i)))
+                          ,(check (+ i 1))))))
+             (scan-body
+              (if shifts
+                  `(let* ((c (string-ref text last))
+                          (ci (char->integer c))
+                          (skip (if (< ci 256)
+                                    (vector-ref (quote ,shifts) ci)
+                                    ,plen)))
+                     (cond
+                       ((not (and (,last-pred c)
+                                  (,first-pred (string-ref text q))
+                                  ,anchor-test))
+                        (scan (+ q skip) work))
+                       ((> (+ work ,plen) budget)
+                        (search-prefix-ci-kmp
+                         text q len (quote ,sets)
+                         ,(if (eq? anchor 'bol) ''bol #f)
+                         (quote ,failures) ,try-expr))
+                       (,prefix-test
+                        (let ((r (,try-expr q)))
+                          (or r (scan (+ q skip) (+ work ,plen)))))
+                       (else (scan (+ q skip) (+ work ,plen)))))
+                  `(cond
+                     ((not (and (,last-pred (string-ref text last))
+                                (,first-pred (string-ref text q))
+                                ,anchor-test))
+                      (scan (+ q 1) work))
+                     ((> (+ work ,plen) budget)
+                      (search-prefix-ci-kmp
+                       text q len (quote ,sets)
+                       ,(if (eq? anchor 'bol) ''bol #f)
+                       (quote ,failures) ,try-expr))
+                     (,prefix-test
+                      (let ((r (,try-expr q)))
+                        (or r (scan (+ q 1) (+ work ,plen)))))
+                     (else (scan (+ q 1) (+ work ,plen)))))))
+        `(let ((budget (* 2 (max 0 (- len (max 0 start0))))))
+           (let scan ((q (max 0 start0)) (work 0))
+             (let ((last (+ q ,(- plen 1))))
+               (if (>= last len)
+                   #f
+                   ,scan-body))))))
+
     (define (emit-try-result end)
       (if (eq? result-mode 'span)
           `(and ,end
@@ -1077,14 +1239,14 @@
                                (vector-set! start-box 0 pos)
                                (+ pos ,n)))
                            (else `(+ pos ,n))))))))
-           (search-try (or literal-try try))
+           (search-try (or literal-try 'try))
            (search
             (cond
               (anchored?
                `(try (max 0 start0)))
               ((eq? anchor 'bos)
                `(if (<= start0 0) (try 0) #f))
-              ((and (eq? anchor 'bol) (not prefix))
+              ((and (eq? anchor 'bol) (not prefix) (not ci-prefix))
                `(let search ((p (max 0 start0)))
                   (cond ((> p len) #f)
                         ((and (or (zero? p)
@@ -1148,6 +1310,8 @@
                                      (or r (scan (+ q 1))))
                                    (scan (+ q 1))))
                               (else (scan (+ q 1))))))))
+              ((and ci-prefix (pair? ci-prefix))
+               (emit-ci-prefix-search ci-prefix search-try))
               ;; C1: skip positions whose first char cannot begin a match
               ((and (first-set ast)
                     (pair? (first-set ast))
@@ -1202,7 +1366,7 @@
       `(lambda (text start0 ,@(if (eq? result-mode 'span) '(start-box) '()))
          (let ((len (string-length text))
                (steps 0)
-               (active-calls '())
+               (active-calls ,(if (eq? recursion-tracking 'depth) 0 ''()))
                (commit-marker (and ,control? (list #f)))
                (skip-marker (and ,control? (list #f)))
                (gs ,(if capture-state? `(make-vector ,ngroups #f) #f))
@@ -1353,9 +1517,11 @@
                        (let* ,(replacement-bindings full? 'r subst)
                          (put-string out text fstart (- ms fstart))
                          (put-string out subst)
-                         (if (= ms me)
-                             (loop ms (+ ms 1))
-                             (loop me me)))))))))))))
+                         ,(if (nullable? ast)
+                              '(if (= ms me)
+                                   (loop ms (+ ms 1))
+                                   (loop me me))
+                              '(loop me me)))))))))))))
 
 ;; (lambda (text) ...) splitting on matches
 (define (gen-split pat-datum)
@@ -1375,8 +1541,11 @@
                    (else
                     (let ((ms (vector-ref start-box 0))
                           (me r))
-                      (loop me (if (= ms me) (+ me 1) me)
-                            (cons (substring text fstart ms) acc)))))))))))))
+                      ,(if (nullable? ast)
+                           '(loop me (if (= ms me) (+ me 1) me)
+                                  (cons (substring text fstart ms) acc))
+                           '(loop me me
+                                  (cons (substring text fstart ms) acc))))))))))))))
 
 ;; -- expansion-time helpers for the static macros ------------------
 
@@ -1605,6 +1774,11 @@
 
 (define (gen-boolean-searcher pat-datum)
   (gen-result-searcher pat-datum 'boolean))
+
+(define (pattern-nullable? pat-datum)
+  (call-with-values
+      (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
+    (lambda (ast ngroups names-alist) (nullable? ast))))
 
 (define (gen-span-searcher pat-datum)
   (gen-result-searcher pat-datum 'span))

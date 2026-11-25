@@ -14,12 +14,16 @@
     resolve-group-index
     resolve-backrefs
     literal-prefix
+    caseless-literal-prefix
     leading-anchor
     catastrophe-free?
     required-string
     make-bmh-table
     make-kmp-table
-    search-prefix-kmp)
+    search-prefix-kmp
+    make-bmh-ci-table
+    make-kmp-ci-table
+    search-prefix-ci-kmp)
   (import (rnrs (6))
           (only (chezscheme) make-parameter)
           (only (srfi :13 strings)
@@ -180,12 +184,14 @@
       (else #f)))
 
   (define (leading-anchor ast)
-    (let ((node (if (and (eq? (car ast) '$seq) (pair? (cdr ast)))
-                    (cadr ast)
-                    ast)))
-      (and (eq? (car node) '$anchor)
-           (memq (cadr node) '(bol bos))
-           (cadr node))))
+    (let loop ((nodes (if (eq? (car ast) '$seq) (cdr ast) (list ast))))
+      (cond ((null? nodes) #f)
+            ((memq (caar nodes) '($epsilon $define))
+             (loop (cdr nodes)))
+            ((and (eq? (caar nodes) '$anchor)
+                  (memq (cadar nodes) '(bol bos)))
+             (cadar nodes))
+            (else #f))))
 
   (define (literal-prefix ast)
     (let loop ((nodes (if (eq? (car ast) '$seq) (cdr ast) (list ast)))
@@ -198,6 +204,20 @@
              (loop (cdr nodes) acc))
             (else
              (and (pair? acc) (list->string (reverse acc)))))))
+
+  (define (caseless-literal-prefix ast)
+    (let loop ((nodes (if (eq? (car ast) '$seq) (cdr ast) (list ast)))
+               (acc '()))
+      (cond ((null? nodes)
+             (and (pair? acc) (reverse acc)))
+            ((and (eq? (caar nodes) '$class)
+                  (pair? (cddar nodes))
+                  (eq? (caddar nodes) 'literal-ci))
+             (loop (cdr nodes) (cons (cadar nodes) acc)))
+            ((memq (caar nodes) '($epsilon $anchor $look $lookbehind))
+             (loop (cdr nodes) acc))
+            (else
+             (and (pair? acc) (reverse acc))))))
 
   (define (bol-at? text pos)
     (or (zero? pos)
@@ -245,6 +265,59 @@
            (scan i (vector-ref failure (- j 1))))
           (else
            (let ((j (if (char=? (string-ref text i) (string-ref prefix j))
+                        (+ j 1)
+                        j)))
+             (if (= j plen)
+                 (let* ((q (+ i 1 (- plen)))
+                        (r (and (or (not (eq? anchor 'bol)) (bol-at? text q))
+                                (try q))))
+                   (if r
+                       r
+                       (scan (+ i 1) (vector-ref failure (- plen 1)))))
+                 (scan (+ i 1) j))))))))
+
+  (define (ascii-charset? cs)
+    (for-all (lambda (range) (< (char->integer (cdr range)) 256)) cs))
+
+  (define (make-bmh-ci-table prefix)
+    (let ((plen (length prefix)))
+      (and (>= plen 4)
+           (for-all ascii-charset? prefix)
+           (let ((table (make-vector 256 plen)))
+             (let loop ((i 0) (sets prefix))
+               (when (< i (- plen 1))
+                 (let ((cs (car sets)))
+                   (do ((code 0 (+ code 1))) ((= code 256))
+                     (when (charset-contains? cs (integer->char code))
+                       (vector-set! table code (- plen 1 i)))))
+               (loop (+ i 1) (cdr sets))))
+             table))))
+
+  (define (make-kmp-ci-table prefix)
+    (let* ((sets (list->vector prefix))
+           (n (vector-length sets))
+           (failure (make-vector n 0)))
+      (let loop ((i 1) (j 0))
+        (cond
+          ((>= i n) failure)
+          ((equal? (vector-ref sets i) (vector-ref sets j))
+           (vector-set! failure i (+ j 1))
+           (loop (+ i 1) (+ j 1)))
+          ((positive? j)
+           (loop i (vector-ref failure (- j 1))))
+          (else
+           (loop (+ i 1) 0))))))
+
+  (define (search-prefix-ci-kmp text start len prefix anchor failure try)
+    (let ((plen (vector-length prefix)))
+      (let scan ((i start) (j 0))
+        (cond
+          ((>= i len) #f)
+          ((and (positive? j)
+                (not (charset-contains? (vector-ref prefix j) (string-ref text i))))
+           (scan i (vector-ref failure (- j 1))))
+          (else
+           (let ((j (if (charset-contains? (vector-ref prefix j) (string-ref text i))
                         (+ j 1)
                         j)))
              (if (= j plen)

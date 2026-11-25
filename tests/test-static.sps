@@ -221,6 +221,12 @@
   (rx-fold "(a)\\1" (lambda (m n) (+ n 1)) 0 "aa aa"))
 (test-equal "rx-fold unused match counts empty matches" 3
   (rx-fold "" (lambda (m n) (+ n 1)) 0 "ab"))
+(test-equal "rx-fold nullable zero-width repetition advances" 3
+  (rx-fold "(?:(?![ab]))+" (lambda (m n) (+ n 1)) 0 "2_"))
+(test-equal "rx replace-all nullable zero-width repetition advances" "X2X_X"
+  (rx-replace-all "(?:(?![ab]))+" "2_" "X"))
+(test-equal "rx split nullable zero-width repetition advances" '("" "2" "_" "")
+  (rx-split "(?:(?![ab]))+" "2_"))
 
 (test-equal "cross-group possessive repetition preserves captures"
   '("user" "example")
@@ -277,6 +283,9 @@
     (not (rx-match? "(a|aa)+b|c" (make-string 30 #\a)))))
 (test-assert "rx anchored DFA boolean"
   (rx-prefix-match? "(a|aa)+b|c" "aaab" 0))
+(test-assert "rx caseless periodic search"
+  (rx-match? "(?i)abcaa" (string-append (make-string 100 #\a) "ABcAa")))
+(test-assert "rx extended leading anchor" (rx-match? "(?x)^b" "a\nb"))
 (test-assert "rx conditional branches" (rx-match? "^(a)?b(?(1)c|d)$" "bd"))
 (test-assert "rx recursive balanced parentheses"
   (rx-match? "^(\\((?:[^()]|(?1))*\\))$" "(a(b)c)"))

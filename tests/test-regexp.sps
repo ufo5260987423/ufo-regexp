@@ -128,7 +128,18 @@
     (regexp-match? "(?x) a \\s+ b # comment\n" "a b"))
   (test-assert "extended escaped hash" (regexp-match? "(?x)a\\#b" "a#b"))
   (test-assert "extended mode leaves classes intact"
-    (regexp-match? "^(?x)[ a]+$" " a")))
+    (regexp-match? "^(?x)[ a]+$" " a"))
+  (test-assert "extended option preserves leading-anchor optimization"
+    (regexp-match? "(?x)^b" "a\nb"))
+  (let ((text (string-append (make-string 100 #\a) "NeEdLe")))
+    (test-equal "caseless BMH finds mixed-case literal" '(100 106)
+      (let ((m (regexp-match "(?i)needle" text)))
+        (list (regexp-match-start m) (regexp-match-end m))))
+    (test-assert "caseless BMH rejects a different final character"
+      (not (regexp-match? "(?i)needlf" text))))
+  (let ((text (string-append (make-string 100 #\a) "ABcAa")))
+    (test-assert "caseless periodic literal uses the KMP fallback"
+      (regexp-match? "(?i)abcaa" text))))
 
 (test-group "word boundaries"
   (test-assert "\\b before word" (regexp-match? "\\bfoo" "a foo"))
@@ -400,6 +411,8 @@
     (regexp-replace-all "" "" "|"))
   (test-equal "empty unicode match advances one character" "|日|b|"
     (regexp-replace-all "" "日b" "|"))
+  (test-equal "nullable zero-width repetition advances replace-all" "X2X_X"
+    (regexp-replace-all "(?:(?![ab]))+" "2_" "X"))
   (test-equal "no match" "hello" (regexp-replace-all "z" "hello" "Z"))
   (test-equal "procedure all" "a*b*c*"
     (regexp-replace-all "\\d" "a1b2c3"
@@ -430,7 +443,9 @@
   (test-equal "empty delimiter between Unicode characters" '("" "日" "b" "")
     (regexp-split "" "日b"))
   (test-equal "zero-width delimiter" '("" "ab\n" "cd")
-    (regexp-split "^" "ab\ncd")))
+    (regexp-split "^" "ab\ncd"))
+  (test-equal "nullable zero-width repetition advances split" '("" "2" "_" "")
+    (regexp-split "(?:(?![ab]))+" "2_")))
 
 (test-group "fold"
   (test-equal "count matches" 4
@@ -446,7 +461,11 @@
   (test-equal "fold unused match preserves backreferences" 2
     (regexp-fold "(a)\\1" (lambda (m n) (+ n 1)) 0 "aa aa"))
   (test-equal "fold unused match counts empty matches" 3
-    (regexp-fold "" (lambda (m n) (+ n 1)) 0 "ab")))
+    (regexp-fold "" (lambda (m n) (+ n 1)) 0 "ab"))
+  (test-equal "nullable zero-width repetition advances fold" 3
+    (regexp-fold "(?:(?![ab]))+" (lambda (m n) (+ n 1)) 0 "2_"))
+  (test-equal "nested nullable repetition advances fold" 3
+    (regexp-fold "(?:a?)+" (lambda (m n) (+ n 1)) 0 "ba")))
 
 (test-group "regexp object"
   (test-assert "regexp?" (regexp? (regexp "a")))
@@ -619,7 +638,11 @@
   (test-assert "recursion condition distinguishes nested call"
     (regexp-match? "^(\\((?1)?(?(R)z|)\\))$" "((z))"))
   (test-assert "recursion condition is false at outermost call"
-    (not (regexp-match? "^(\\((?1)?(?(R)z|)\\))$" "(z)"))))
+    (not (regexp-match? "^(\\((?1)?(?(R)z|)\\))$" "(z)")))
+  (test-assert "specific group recursion condition"
+    (regexp-match? "^(\\((?1)?(?(R1)z|)\\))$" "((z))"))
+  (test-assert "specific group recursion condition is false outside"
+    (not (regexp-match? "^(\\((?1)?(?(R1)z|)\\))$" "(z)"))))
 
 (test-group "backtracking control verbs"
   (test-assert "FAIL forces the next alternative"

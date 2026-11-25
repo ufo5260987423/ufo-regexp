@@ -27,6 +27,9 @@ fallback.
 * character-class bitmaps, scan loops, literal-prefix BMH with KMP fallback,
   adaptive required-string prechecks, capture-liveness analysis, and literal-rule Tries
 * expansion-time DFA determinization for eligible regular boolean queries
+* caseless literal BMH with KMP fallback and static Unicode case-fold tables
+* selective atomic-group capture snapshots and conditional recursion-state tracking
+* shared generated matchers and reduced generated-code size
 * match-object-free fold specialization, cross-group possessive repetition, and
   streaming replace-all output
 * `regexp-backtrack-limit` for generated backtracking code
@@ -197,8 +200,8 @@ tools/generate_unicode_data.py
 sh run-tests.sh
 ```
 
-The suites contain 335 public API tests, 685 macro tests, and 5084 generated
-assertions: 6104 in total. An additional 715 full-match cases and 715 boolean
+The suites contain 345 public API tests, 690 macro tests, and 5084 generated
+assertions: 6119 in total. An additional 723 full-match cases and 723 boolean
 cases are checked directly against PCRE2:
 
 ```sh

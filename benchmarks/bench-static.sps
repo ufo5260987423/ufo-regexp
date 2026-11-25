@@ -43,6 +43,8 @@
 (define ref-text (repeated-text 2000 "word word "))
 (define nested-words email-text)
 (define dfa-miss-text (make-string 20000 #\a))
+(define ci-periodic-text (string-append (make-string 100 #\a) "ABcAa"))
+(define atomic-text (repeated-text 1000 "abc"))
 (define greek-text (repeated-text 5000 "αβγ "))
 (define lookbehind-text (repeated-text 3000 "foobar "))
 (define conditional-text (repeated-text 3000 "bd "))
@@ -102,6 +104,16 @@
        (lambda () (rx-count "(?<=foo)bar" lookbehind-text)) 3000)
 (bench "macro caseless   "
        (lambda () (rx-match? "(?i)needle" haystack)) #t)
+(bench "macro caseless miss"
+       (lambda () (rx-match? "(?i)needlf" haystack)) #f)
+(bench "macro caseless KMP "
+       (lambda () (rx-match? "(?i)abcaa" ci-periodic-text)) #t)
+(bench "macro atomic capture"
+       (lambda ()
+         (rx-fold "(?>a(b))c"
+                  (lambda (m n)
+                    (+ n (string-length (regexp-match-submatch m 1))))
+                  0 atomic-text)) 1000)
 (bench "macro conditional"
        (lambda () (rx-count "(a)?b(?(1)c|d)" conditional-text)) 3000)
 (bench "macro recursion  "

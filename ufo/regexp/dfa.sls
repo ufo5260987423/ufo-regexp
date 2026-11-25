@@ -234,7 +234,7 @@
                        (dfa-state-transitions state))
                     (else #f)))))))
 
-  (define (dfa-make-searcher ast unanchored?)
+  (define (build-dfa-searcher ast unanchored?)
     (and (regular-node? ast)
          (guard (e ((eq? e 'ufo-regexp-dfa-overflow) #f))
            (let-values (((table start) (build-nfa ast unanchored?)))
@@ -254,4 +254,7 @@
                                                              segments)
                                                  out))))
                              (else #f)))))))))))
+
+  (define (dfa-make-searcher ast unanchored?)
+    (build-dfa-searcher ast unanchored?))
 )

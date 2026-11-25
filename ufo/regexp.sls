@@ -115,7 +115,13 @@
                            (k #'kons)
                            (n #'knil)
                            (t #'text)
-                           (ns (datum->syntax #'regexp-fold names)))
+                           (ns (datum->syntax #'regexp-fold names))
+                           (next (datum->syntax
+                                   #'regexp-fold
+                                   (if (pattern-nullable?
+                                        (strip-quote (syntax->datum #'pattern)))
+                                       '(if (= start end) (+ end 1) end)
+                                       'end))))
                (if span?
                    #'(let ((mm m) (start-box (make-vector 1 0)))
                        (let loop ((from 0) (acc n))
@@ -124,7 +130,7 @@
                                acc
                                (let ((start (vector-ref start-box 0))
                                      (end r))
-                                 (loop (if (= start end) (+ end 1) end)
+                                 (loop next
                                        (k #f acc)))))))
                    #'(let ((mm m))
                        (let loop ((from 0) (acc n))
@@ -134,7 +140,7 @@
                                (let* ((groups (cdr r))
                                       (start (car (vector-ref groups 0)))
                                       (end (car r)))
-                                 (loop (if (= start end) (+ end 1) end)
+                                 (loop next
                                        (k (make-match-obj t start end groups ns)
                                           acc))))))))))))
         ((_ pattern kons knil text)

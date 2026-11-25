@@ -24,7 +24,8 @@
     ;; predefined charsets
     cs:dot cs:digit cs:word cs:space cs:upper cs:lower cs:alpha cs:alnum
     cs:ascii cs:any)
-  (import (rnrs (6)) (rnrs unicode (6)) (only (srfi :1 lists) append-map))
+  (import (rnrs (6)) (only (srfi :1 lists) append-map)
+          (ufo regexp unicode-data))
 
 ;;; ------------------------------------------------------------------
 ;;; Conditions
@@ -169,26 +170,9 @@
 
 (define (all-case-fold-groups)
   (unless case-fold-groups
-    (let ((table (make-eqv-hashtable)))
-      (let loop ((code 0))
-        (when (<= code #x10FFFF)
-          (unless (<= #xD800 code #xDFFF)
-            (let* ((c (integer->char code))
-                   (folded (char-foldcase c)))
-              (unless (char=? c folded)
-                (hashtable-update! table folded
-                                   (lambda (chars) (cons c chars))
-                                   (list folded)))))
-          (loop (+ code 1))))
-      (let ((keys (hashtable-keys table)))
-        (set! case-fold-groups
-              (let loop ((i 0) (groups '()))
-                (if (= i (vector-length keys))
-                    groups
-                    (let ((key (vector-ref keys i)))
-                      (loop (+ i 1)
-                            (cons (cons key (hashtable-ref table key '()))
-                                  groups)))))))))
+    (set! case-fold-groups
+          (map (lambda (group) (map integer->char group))
+               unicode-case-fold-data)))
   case-fold-groups)
 
 (define (charset-case-fold cs)

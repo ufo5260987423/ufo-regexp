@@ -82,6 +82,8 @@ DIRECTED_CASES = [
     ("^(?(DEFINE)(?<pair>\\((?:[^()]|(?&pair))*\\)))(?&pair)$", "((x))"),
     ("^(\\((?1)?(?(R)z|)\\))$", "((z))"),
     ("^(\\((?1)?(?(R)z|)\\))$", "(z)"),
+    ("^(\\((?1)?(?(R1)z|)\\))$", "((z))"),
+    ("^(\\((?1)?(?(R1)z|)\\))$", "(z)"),
     ("a(*FAIL)b|ac", "ac"),
     ("^a(*ACCEPT)b$", "a"),
     ("a(*PRUNE)b", "ab"),
@@ -91,6 +93,12 @@ DIRECTED_CASES = [
     ("aa(*PRUNE)b|aac", "aaac"),
     ("\\Aa(*PRUNE)b|ac", "acxac"),
     ("(?:aa(*SKIP)(*FAIL)|aac)", "aaac"),
+    ("(?i)needle", "xxNeEdLe"),
+    ("(?i)needle", "xxNeEdLf"),
+    ("(?i)abcaa", "aaaaaaaaaaABcAa"),
+    ("(?i)abcaa", "aaaaaaaaaaABcAb"),
+    ("(a|aa)+b|c", "aaaaab"),
+    ("(a|aa)+b|c", "aaaa"),
 ]
 
 
