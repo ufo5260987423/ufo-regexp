@@ -27,6 +27,8 @@
 ;;;   (char c) (char-range a b) (char-set "abc")
 ;;;   (group name sre...)                named capturing group
 ;;;   (look sre...) (neg-look sre...)    lookahead / negative lookahead
+;;;   (look-behind sre...) (neg-look-behind sre...)
+;;;                                      fixed-width lookbehind assertions
 ;;;   (atomic sre...)                    atomic group (no internal backtracking)
 ;;;   (backref name-or-index)
 
@@ -146,6 +148,10 @@
            ($look (compile (cons 'seq args)) #t))
           ((neg-look)
            ($look (compile (cons 'seq args)) #f))
+          ((look-behind)
+           ($lookbehind (compile (cons 'seq args)) #t))
+          ((neg-look-behind)
+           ($lookbehind (compile (cons 'seq args)) #f))
           ((atomic)
            ($atomic (compile (cons 'seq args))))
           ((backref)

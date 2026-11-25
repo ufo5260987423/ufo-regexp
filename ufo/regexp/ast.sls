@@ -11,17 +11,20 @@
     regexp-error? regexp-parse-error? regexp-backtrack-limit?
     raise-regexp-parse-error
     ;; AST nodes
-    $epsilon $char $any $class $anchor $seq $alt $rep $group $backref $look $atomic
+    $epsilon $char $any $class $anchor $seq $alt $rep $group $backref $look $lookbehind $atomic
+    $condition $recurse $define $verb
     make-$char make-$any make-$class make-$anchor make-$seq make-$alt
-    make-$rep make-$group make-$backref make-$look make-$atomic
+    make-$rep make-$group make-$backref make-$look make-$lookbehind make-$atomic
+    make-$condition make-$recurse make-$define make-$verb
+    ast-fixed-length
     ;; charsets: a charset is a sorted list of disjoint (lo . hi) char ranges
     charset charset? charset-of-char charset-range charset-union*
-    charset-complement charset-contains? charset-normalize charset->predicate
+    charset-complement charset-contains? charset-normalize charset-case-fold charset->predicate
     word-char?
     ;; predefined charsets
     cs:dot cs:digit cs:word cs:space cs:upper cs:lower cs:alpha cs:alnum
     cs:ascii cs:any)
-  (import (rnrs (6)) (only (srfi :1 lists) append-map))
+  (import (rnrs (6)) (rnrs unicode (6)) (only (srfi :1 lists) append-map))
 
 ;;; ------------------------------------------------------------------
 ;;; Conditions
@@ -59,7 +62,16 @@
 (define ($group node index) (list '$group node index))
 (define ($backref key) (list '$backref key))
 (define ($look node positive) (list '$look node positive))
+(define ($lookbehind node positive)
+  (let ((width (ast-fixed-length node)))
+    (unless width
+      (raise-regexp-parse-error "lookbehind requires a fixed-length body"))
+    (list '$lookbehind node positive width)))
 (define ($atomic node) (list '$atomic node))
+(define ($condition test yes no) (list '$condition test yes no))
+(define ($recurse key) (list '$recurse key))
+(define ($define node) (list '$define node))
+(define ($verb kind) (list '$verb kind))
 
 (define make-$char $char)
 (define make-$any $any)
@@ -71,7 +83,45 @@
 (define make-$group $group)
 (define make-$backref $backref)
 (define make-$look $look)
+(define make-$lookbehind $lookbehind)
 (define make-$atomic $atomic)
+(define make-$condition $condition)
+(define make-$recurse $recurse)
+(define make-$define $define)
+(define make-$verb $verb)
+
+(define (ast-fixed-length node)
+  (case (car node)
+    (($epsilon $anchor $look $lookbehind) 0)
+    (($char $any $class) 1)
+    (($seq)
+     (let loop ((nodes (cdr node)) (width 0))
+       (if (null? nodes)
+           width
+           (let ((n (ast-fixed-length (car nodes))))
+             (and n (loop (cdr nodes) (+ width n)))))))
+    (($alt)
+     (if (null? (cdr node))
+         0
+         (let ((width (ast-fixed-length (cadr node))))
+           (and width
+                (let loop ((nodes (cddr node)))
+                  (cond ((null? nodes) width)
+                        (else
+                         (let ((n (ast-fixed-length (car nodes))))
+                           (and n (= n width) (loop (cdr nodes)))))))))))
+    (($rep)
+     (and (integer? (cadddr node))
+          (= (caddr node) (cadddr node))
+          (let ((n (ast-fixed-length (cadr node))))
+            (and n (* n (caddr node))))))
+    (($group $atomic) (ast-fixed-length (cadr node)))
+    (($define $verb) 0)
+    (($condition)
+     (let ((yes (ast-fixed-length (caddr node)))
+           (no (ast-fixed-length (cadddr node))))
+       (and yes no (= yes no) yes)))
+    (else #f)))
 
 ;;; ------------------------------------------------------------------
 ;;; Charsets
@@ -114,6 +164,44 @@
                                          (cdr top)))
                                (cdr out)))
                    (loop (cdr in) (cons r out)))))))))
+
+(define case-fold-groups #f)
+
+(define (all-case-fold-groups)
+  (unless case-fold-groups
+    (let ((table (make-eqv-hashtable)))
+      (let loop ((code 0))
+        (when (<= code #x10FFFF)
+          (unless (<= #xD800 code #xDFFF)
+            (let* ((c (integer->char code))
+                   (folded (char-foldcase c)))
+              (unless (char=? c folded)
+                (hashtable-update! table folded
+                                   (lambda (chars) (cons c chars))
+                                   (list folded)))))
+          (loop (+ code 1))))
+      (let ((keys (hashtable-keys table)))
+        (set! case-fold-groups
+              (let loop ((i 0) (groups '()))
+                (if (= i (vector-length keys))
+                    groups
+                    (let ((key (vector-ref keys i)))
+                      (loop (+ i 1)
+                            (cons (cons key (hashtable-ref table key '()))
+                                  groups)))))))))
+  case-fold-groups)
+
+(define (charset-case-fold cs)
+  (let ((members
+         (let loop ((groups (all-case-fold-groups)) (extra '()))
+           (if (null? groups)
+               extra
+               (let ((chars (car groups)))
+                 (if (exists (lambda (c) (charset-contains? cs c)) chars)
+                     (loop (cdr groups)
+                           (append (append-map charset-of-char chars) extra))
+                     (loop (cdr groups) extra)))))))
+    (charset-normalize (append cs members))))
 
 (define (charset-union* sets)
   (charset-normalize (apply append sets)))

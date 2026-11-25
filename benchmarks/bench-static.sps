@@ -42,6 +42,12 @@
 (define reversed-email (list->string (reverse (string->list email-text))))
 (define ref-text (repeated-text 2000 "word word "))
 (define nested-words email-text)
+(define dfa-miss-text (make-string 20000 #\a))
+(define greek-text (repeated-text 5000 "αβγ "))
+(define lookbehind-text (repeated-text 3000 "foobar "))
+(define conditional-text (repeated-text 3000 "bd "))
+(define balanced-text (repeated-text 1000 "(a(b)c)"))
+(define prune-text (repeated-text 1000 "acxac\n"))
 
 (define haystack
   (string-append (make-string 50000 #\x) "needle" (make-string 50000 #\x)))
@@ -88,3 +94,17 @@
        (lambda ()
          (rx-match? "(x+x+)+needle"
                     (string-append (make-string 22 #\x) "needl"))) #f)
+(bench "macro DFA miss   "
+       (lambda () (rx-match? "(a|aa)+b|c" dfa-miss-text)) #f)
+(bench "macro Unicode \\p{sc}"
+       (lambda () (rx-count "\\p{Script=Greek}+" greek-text)) 5000)
+(bench "macro lookbehind "
+       (lambda () (rx-count "(?<=foo)bar" lookbehind-text)) 3000)
+(bench "macro caseless   "
+       (lambda () (rx-match? "(?i)needle" haystack)) #t)
+(bench "macro conditional"
+       (lambda () (rx-count "(a)?b(?(1)c|d)" conditional-text)) 3000)
+(bench "macro recursion  "
+       (lambda () (rx-count "(\\((?:[^()]|(?1))*\\))" balanced-text)) 1000)
+(bench "macro PRUNE      "
+       (lambda () (rx-count "^a(*PRUNE)b|ac" prune-text)) 1000)

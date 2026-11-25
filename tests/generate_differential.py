@@ -114,6 +114,39 @@ def generate_cases(seeds=SEEDS, count=PATTERN_COUNT):
     return cases
 
 
+FEATURE_CASES = [
+    ("(?<=foo)bar", "foobar"),
+    ("(?<=foo)bar", "fobar"),
+    ("(?<!foo)bar", "xxbar"),
+    ("(?<!foo)bar", "foobar"),
+    ("(?<=a(b))c", "abc"),
+    ("(?i:ab)c", "ABc"),
+    ("(?i:ab)c", "ABC"),
+    ("^(?i)(ab)\\1$", "abAB"),
+    ("(?s)a.c", "a\nc"),
+    ("(?-m)^b", "a\nb"),
+    ("(?x) a \\s+ b # comment\n", "a b"),
+    ("b\\Z", "a\nb\n"),
+    ("\\p{L}+", "日abc"),
+    ("\\p{Script=Greek}+", "αΩ"),
+    ("\\P{L}+", "123"),
+    ("\\p{Emoji}", "🙂"),
+    ("(a|aa)+b|c", "aaaaab"),
+    ("(a|aa)+b|c", "aaaa"),
+    ("^(a)?b(?(1)c|d)$", "abc"),
+    ("^(a)?b(?(1)c|d)$", "bd"),
+    ("^(\\((?:[^()]|(?1))*\\))$", "(a(b)c)"),
+    ("^(\\((?:[^()]|(?1))*\\))$", "(()"),
+    ("^(?(DEFINE)(?<pair>\\((?:[^()]|(?&pair))*\\)))(?&pair)$", "((x))"),
+    ("^(\\((?1)?(?(R)z|)\\))$", "((z))"),
+    ("^a(*ACCEPT)b$", "a"),
+    ("^(?:a(*PRUNE)b|ac)", "ac"),
+    ("(?:a(*COMMIT)b|ac)", "xac"),
+    ("aa(*SKIP)b|aac", "aaac"),
+    ("(?:aa(*SKIP)(*FAIL)|aac)", "aaac"),
+]
+
+
 UNICODE_CASES = [
     ("日本", "你好日本世界"),
     ("日+", "日日日"),
@@ -215,7 +248,7 @@ def render(cases):
 
 def main():
     output = Path(__file__).with_name("test-differential.sps")
-    output.write_text(render(generate_cases() + UNICODE_CASES), encoding="utf-8")
+    output.write_text(render(generate_cases() + UNICODE_CASES + FEATURE_CASES), encoding="utf-8")
 
 
 if __name__ == "__main__":

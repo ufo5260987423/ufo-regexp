@@ -1,0 +1,121 @@
+;; -*- mode: scheme; coding: utf-8 -*-
+;; Unicode property lookup for macro-expansion-time regexp compilation.
+;; SPDX-License-Identifier: MIT
+#!r6rs
+
+(library (ufo regexp unicode)
+  (export unicode-property unicode-version)
+  (import (rnrs (6))
+          (rnrs unicode (6))
+          (ufo regexp ast)
+          (ufo regexp unicode-data))
+
+  (define unicode-version "15.1.0")
+
+  (define aliases
+    '(("letter" . "l")
+      ("casedletter" . "lc")
+      ("uppercaseletter" . "lu")
+      ("lowercaseletter" . "ll")
+      ("titlecaseletter" . "lt")
+      ("modifierletter" . "lm")
+      ("otherletter" . "lo")
+      ("mark" . "m")
+      ("nonspacingmark" . "mn")
+      ("spacingmark" . "mc")
+      ("enclosingmark" . "me")
+      ("number" . "n")
+      ("decimalnumber" . "nd")
+      ("decimaldigitnumber" . "nd")
+      ("letternumber" . "nl")
+      ("othernumber" . "no")
+      ("punctuation" . "p")
+      ("connectorpunctuation" . "pc")
+      ("dashpunctuation" . "pd")
+      ("openpunctuation" . "ps")
+      ("closepunctuation" . "pe")
+      ("initialpunctuation" . "pi")
+      ("finalpunctuation" . "pf")
+      ("otherpunctuation" . "po")
+      ("symbol" . "s")
+      ("mathsymbol" . "sm")
+      ("currencysymbol" . "sc")
+      ("modifiersymbol" . "sk")
+      ("othersymbol" . "so")
+      ("separator" . "z")
+      ("spaceseparator" . "zs")
+      ("lineseparator" . "zl")
+      ("paragraphseparator" . "zp")
+      ("other" . "c")
+      ("control" . "cc")
+      ("format" . "cf")
+      ("surrogate" . "cs")
+      ("privateuse" . "co")
+      ("unassigned" . "cn")))
+
+  (define cache (make-hashtable string-hash equal?))
+
+  (define (normalize name)
+    (list->string
+     (let loop ((chars (string->list (string-foldcase name))) (out '()))
+       (cond ((null? chars) (reverse out))
+             ((or (char-whitespace? (car chars))
+                  (memv (car chars) '(#\- #\_)))
+              (loop (cdr chars) out))
+             (else (loop (cdr chars) (cons (car chars) out)))))))
+
+  (define (ranges->charset ranges)
+    (map (lambda (range)
+           (cons (integer->char (car range))
+                 (integer->char (cdr range))))
+         ranges))
+
+  (define (lookup table name)
+    (cond ((assoc name table) => (lambda (entry) (ranges->charset (cdr entry))))
+          (else #f)))
+
+  (define (lookup-general name)
+    (let ((name (cond ((assoc name aliases) => cdr) (else name))))
+      (lookup unicode-general-category-data name)))
+
+  (define (split-assignment name)
+    (let loop ((i 0))
+      (cond ((= i (string-length name)) #f)
+            ((char=? (string-ref name i) #\=)
+             (cons (substring name 0 i)
+                   (substring name (+ i 1) (string-length name))))
+            (else (loop (+ i 1))))))
+
+  (define (compute-property name)
+    (cond
+      ((string=? name "any") cs:any)
+      ((string=? name "ascii") cs:ascii)
+      ((string=? name "assigned")
+       (charset-complement (lookup-general "cn")))
+      ((split-assignment name)
+       => (lambda (parts)
+            (let ((kind (car parts)) (value (cdr parts)))
+              (cond ((member kind '("sc" "script"))
+                     (or (lookup unicode-script-data value)
+                         (raise-regexp-parse-error
+                          "unknown Unicode script" value)))
+                    ((member kind '("gc" "generalcategory"))
+                     (or (lookup-general value)
+                         (raise-regexp-parse-error
+                          "unknown Unicode general category" value)))
+                    (else
+                     (raise-regexp-parse-error
+                      "unsupported Unicode property" name))))))
+      ((lookup-general name))
+      ((lookup unicode-script-data name))
+      ((lookup unicode-binary-property-data name))
+      (else
+       (raise-regexp-parse-error "unknown Unicode property" name))))
+
+  (define (unicode-property name)
+    (let ((key (normalize name)))
+      (or (hashtable-ref cache key #f)
+          (let ((result (compute-property key)))
+            (hashtable-set! cache key result)
+            result))))
+)

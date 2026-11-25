@@ -49,6 +49,32 @@
   (test-assert "not newline" (not (regexp-match? "a.c" "a\nc")))
   (test-assert "matches unicode" (regexp-match? "a.c" "a日c")))
 
+(test-group "Unicode properties"
+  (test-assert "general letter category" (regexp-match? "\\p{L}+" "日abc"))
+  (test-assert "short general category" (regexp-match? "\\pL+" "日abc"))
+  (test-assert "specific general category" (regexp-match? "\\p{Lu}+" "ABC"))
+  (test-assert "general category assignment" (regexp-match? "\\p{gc=Lu}+" "ABC"))
+  (test-assert "Greek script" (regexp-match? "\\p{Script=Greek}+" "αΩ"))
+  (test-assert "short script assignment" (regexp-match? "\\p{sc=Greek}+" "αΩ"))
+  (test-assert "bare script name" (regexp-match? "\\p{Han}+" "日本"))
+  (test-assert "negated Unicode property"
+    (and (regexp-match? "\\P{L}+" "123")
+         (not (regexp-match? "\\P{L}+" "abc"))))
+  (test-assert "Unicode property in class"
+    (regexp-match? "^[\\p{Greek}\\p{Nd}]+$" "αΩ12"))
+  (test-assert "negated Unicode property in class"
+    (regexp-match? "^[^\\p{L}]+$" "123"))
+  (test-assert "binary alphabetic property" (regexp-match? "\\p{Alphabetic}+" "日abc"))
+  (test-assert "Unicode white space" (regexp-match? "\\p{White_Space}" " "))
+  (test-assert "Emoji property" (regexp-match? "\\p{Emoji}" "🙂"))
+  (test-assert "Extended pictographic property"
+    (regexp-match? "\\p{Extended_Pictographic}" "🙂"))
+  (test-assert "caseless Unicode property" (regexp-match? "^(?i)\\p{Lu}+$" "abc"))
+  (test-assert "unknown Unicode property is rejected"
+    (guard (e ((regexp-parse-error? e) #t) (else #f))
+      (expand-regexp "\\p{Not_A_Real_Property}")
+      #f)))
+
 (test-group "alternation"
   (test-assert "first branch" (regexp-match? "cat|dog" "I have a cat"))
   (test-assert "second branch" (regexp-match? "cat|dog" "I have a dog"))
@@ -71,7 +97,38 @@
   (test-assert "^ after newline" (regexp-match? "^b" "a\nb"))
   (test-assert "$ before newline" (regexp-match? "b$" "a\nb\nc"))
   (test-assert "\\A only start" (not (regexp-match? "\\Ab" "a\nb")))
-  (test-assert "\\z only end" (regexp-match? "c\\z" "a\nc")))
+  (test-assert "\\z only end" (regexp-match? "c\\z" "a\nc"))
+  (test-assert "\\Z allows one final newline" (regexp-match? "b\\Z" "a\nb\n"))
+  (test-assert "\\z rejects a final newline" (not (regexp-match? "b\\z" "a\nb\n"))))
+
+(test-group "inline options"
+  (test-assert "caseless literals" (regexp-match? "(?i)abc" "xxAbC"))
+  (test-assert "caseless scoped group" (regexp-match? "(?i:ab)c" "ABc"))
+  (test-assert "caseless scope ends at group" (not (regexp-match? "(?i:ab)c" "ABC")))
+  (test-assert "caseless negated scope" (regexp-match? "(?i:ab(?-i:cd))" "ABcd"))
+  (test-assert "caseless character class" (regexp-match? "(?i)[a-z]+" "AbC"))
+  (test-assert "caseless negated character class"
+    (not (regexp-match? "^(?i)[^a]+$" "A")))
+  (test-assert "Unicode simple case folding" (regexp-match? "^(?i)σ$" "ς"))
+  (test-assert "caseless backreference" (regexp-match? "^(?i)(ab)\\1$" "abAB"))
+  (test-assert "caseless named backreference"
+    (regexp-match? "^(?i)(?<x>ab)\\k<x>$" "abAB"))
+  (test-assert "backreference options use reference scope"
+    (not (regexp-match? "^(?i:(ab))\\1$" "abAB")))
+  (test-assert "dotall" (regexp-match? "(?s)a.c" "a\nc"))
+  (test-assert "dotall scoped and disabled"
+    (not (regexp-match? "^(?s:a(?-s:.))$" "a\n\n")))
+  (test-assert "multiline can be disabled"
+    (not (regexp-match? "(?-m)^b" "a\nb")))
+  (test-assert "single-line dollar is not multiline"
+    (not (regexp-match? "(?-m)b$" "a\nb\nc")))
+  (test-assert "single-line dollar allows final newline"
+    (regexp-match? "(?-m)b$" "a\nb\n"))
+  (test-assert "extended whitespace and comments"
+    (regexp-match? "(?x) a \\s+ b # comment\n" "a b"))
+  (test-assert "extended escaped hash" (regexp-match? "(?x)a\\#b" "a#b"))
+  (test-assert "extended mode leaves classes intact"
+    (regexp-match? "^(?x)[ a]+$" " a")))
 
 (test-group "word boundaries"
   (test-assert "\\b before word" (regexp-match? "\\bfoo" "a foo"))
@@ -255,6 +312,41 @@
   (test-assert "nested lookahead"
     (regexp-match? "a(?=b(?=c))" "abc")))
 
+(test-group "lookbehind"
+  (test-assert "positive fixed-width lookbehind"
+    (regexp-match? "(?<=foo)bar" "foobar"))
+  (test-equal "positive lookbehind is zero-width" '(3 6)
+    (let ((m (regexp-match "(?<=foo)bar" "foobar")))
+      (list (regexp-match-start m) (regexp-match-end m))))
+  (test-assert "positive lookbehind rejects wrong suffix"
+    (not (regexp-match? "(?<=foo)bar" "fobar")))
+  (test-assert "negative fixed-width lookbehind"
+    (regexp-match? "(?<!foo)bar" "xxbar"))
+  (test-assert "negative lookbehind rejects match"
+    (not (regexp-match? "(?<!foo)bar" "foobar")))
+  (test-assert "negative lookbehind succeeds at text start"
+    (regexp-match? "(?<!a)b" "b"))
+  (test-assert "equal-length alternatives in lookbehind"
+    (regexp-match? "(?<=ab|cd)x" "xxcdx"))
+  (test-assert "fixed bounded repetition in lookbehind"
+    (regexp-match? "(?<=a{2})b" "aab"))
+  (test-equal "lookbehind captures remain visible" "b"
+    (match-sub "(?<=a(b))c" "abc" 1))
+  (test-assert "lookbehind capture can feed a backreference"
+    (regexp-match? "(?<=(a))\\1" "aa"))
+  (test-assert "SRE lookbehind forms"
+    (and (regexp-match? '(look-behind "ab") "ab")
+         (regexp-match? '(: (look-behind "a") "b") "ab")
+         (regexp-match? '(: (neg-look-behind "a") "b") "cb")))
+  (test-assert "variable-width lookbehind is rejected at expansion"
+    (guard (e ((regexp-parse-error? e) #t) (else #f))
+      (expand-regexp "(?<=a+)b")
+      #f))
+  (test-assert "unequal alternation lookbehind is rejected at expansion"
+    (guard (e ((regexp-parse-error? e) #t) (else #f))
+      (expand-regexp "(?<=a|bc)x")
+      #f)))
+
 (test-group "atomic and possessive"
   (test-assert "atomic group cuts alternation backtracking"
     (not (regexp-match? "^(?>a|ab)c$" "abc")))
@@ -302,8 +394,12 @@
   (test-equal "all replaced" "XbXcX" (regexp-replace-all "a" "abaca" "X"))
   (test-equal "template all" "b.a d.c"
     (regexp-replace-all "(\\w+)@(\\w+)" "a@b c@d" "\\2.\\1"))
-  (test-equal "empty match positions" "a|b||"
+  (test-equal "empty match positions" "|a|b|"
     (regexp-replace-all "" "ab" "|"))
+  (test-equal "empty match on empty text" "|"
+    (regexp-replace-all "" "" "|"))
+  (test-equal "empty unicode match advances one character" "|日|b|"
+    (regexp-replace-all "" "日b" "|"))
   (test-equal "no match" "hello" (regexp-replace-all "z" "hello" "Z"))
   (test-equal "procedure all" "a*b*c*"
     (regexp-replace-all "\\d" "a1b2c3"
@@ -311,7 +407,7 @@
   (test-equal "object all replaced" "XbXcX"
     (let ((re (regexp "a")))
       (regexp-replace-all re "abaca" "X")))
-  (test-equal "object empty match positions" "a|b||"
+  (test-equal "object empty match positions" "|a|b|"
     (let ((re (regexp "")))
       (regexp-replace-all re "ab" "|"))))
 
@@ -326,7 +422,15 @@
   (test-equal "captured group ignored" '("a" "b")
     (regexp-split "(,)" "a,b"))
   (test-equal "trailing delimiter" '("a" "b" "")
-    (regexp-split "," "a,b,")))
+    (regexp-split "," "a,b,"))
+  (test-equal "empty delimiter" '("" "a" "b" "")
+    (regexp-split "" "ab"))
+  (test-equal "empty delimiter on empty text" '("" "")
+    (regexp-split "" ""))
+  (test-equal "empty delimiter between Unicode characters" '("" "日" "b" "")
+    (regexp-split "" "日b"))
+  (test-equal "zero-width delimiter" '("" "ab\n" "cd")
+    (regexp-split "^" "ab\ncd")))
 
 (test-group "fold"
   (test-equal "count matches" 4
@@ -478,6 +582,79 @@
     (guard (e ((regexp-error? e) #t) (else #f))
       (expand-regexp "[abc"))))
 
+(test-group "conditional patterns"
+  (test-assert "participating group selects yes branch"
+    (regexp-match? "^(a)?b(?(1)c|d)$" "abc"))
+  (test-assert "unset group selects no branch"
+    (regexp-match? "^(a)?b(?(1)c|d)$" "bd"))
+  (test-assert "wrong conditional branch fails"
+    (not (regexp-match? "^(a)?b(?(1)c|d)$" "ab")))
+  (test-assert "omitted no branch is empty"
+    (regexp-match? "^(a)?b(?(1)c)$" "b"))
+  (test-assert "named group condition"
+    (regexp-match? "^(?<x>a)?b(?(<x>)c|d)$" "bd"))
+  (test-assert "positive assertion condition"
+    (and (regexp-match? "^(?(?=a)a|b)$" "a")
+         (regexp-match? "^(?(?=a)a|b)$" "b")))
+  (test-assert "negative assertion condition"
+    (and (regexp-match? "^(?(?!a)b|c)$" "b")
+         (not (regexp-match? "^(?(?!a)b|c)$" "c"))
+         (not (regexp-match? "^(?(?!a)b|c)$" "a")))))
+
+(test-group "recursion and subroutines"
+  (test-assert "numbered balanced-parentheses recursion"
+    (regexp-match? "^(\\((?:[^()]|(?1))*\\))$" "(a(b)c)"))
+  (test-assert "unbalanced recursion fails"
+    (not (regexp-match? "^(\\((?:[^()]|(?1))*\\))$" "(()")))
+  (test-equal "subroutine retains its capture" "((x))"
+    (match-sub "^(\\((?:[^()]|(?1))*\\))$" "((x))" 1))
+  (test-assert "named DEFINE and subroutine call"
+    (regexp-match?
+     "^(?(DEFINE)(?<pair>\\((?:[^()]|(?&pair))*\\)))(?&pair)$"
+     "((x))"))
+  (test-assert "DEFINE target group remains unset like PCRE2"
+    (not (match-sub
+          "^(?(DEFINE)(?<pair>\\((?:[^()]|(?&pair))*\\)))(?&pair)$"
+          "((x))" 'pair)))
+  (test-assert "recursion condition distinguishes nested call"
+    (regexp-match? "^(\\((?1)?(?(R)z|)\\))$" "((z))"))
+  (test-assert "recursion condition is false at outermost call"
+    (not (regexp-match? "^(\\((?1)?(?(R)z|)\\))$" "(z)"))))
+
+(test-group "backtracking control verbs"
+  (test-assert "FAIL forces the next alternative"
+    (regexp-match? "a(*FAIL)b|ac" "ac"))
+  (test-assert "ACCEPT bypasses the remaining pattern"
+    (regexp-match? "^a(*ACCEPT)b$" "a"))
+  (test-assert "PRUNE preserves a successful continuation"
+    (regexp-match? "a(*PRUNE)b" "ab"))
+  (test-assert "PRUNE discards the current alternative on later failure"
+    (not (regexp-match? "^(?:a(*PRUNE)b|ac)" "ac")))
+  (test-assert "COMMIT aborts the whole search on later failure"
+    (not (regexp-match? "(?:a(*COMMIT)b|ac)" "xac")))
+  (test-assert "SKIP advances beyond a viable alternative start"
+    (not (regexp-match? "aa(*SKIP)b|aac" "aaac")))
+  (test-assert "PRUNE still permits the next start position"
+    (regexp-match? "\\Aa(*PRUNE)b|ac" "acxac"))
+  (test-assert "SKIP and FAIL compose"
+    (not (regexp-match? "(?:aa(*SKIP)(*FAIL)|aac)" "aaac"))))
+
+(test-group "linear-time boolean DFA"
+  (test-assert "regular nested alternation matches"
+    (regexp-match? "(a|aa)+b|c" "aaaaab"))
+  (test-assert "regular nested alternation fails without backtrack limit"
+    (parameterize ((regexp-backtrack-limit 1))
+      (not (regexp-match? "(a|aa)+b|c" (make-string 30 #\a)))))
+  (test-assert "regular nested repetitions fail without backtrack limit"
+    (parameterize ((regexp-backtrack-limit 1))
+      (not (regexp-match? "(?:(x+x+)+y|z)" (make-string 30 #\x)))))
+  (test-assert "regular captures do not affect boolean language"
+    (regexp-match? "(a|aa)+" "aaaa"))
+  (test-assert "regular lazy quantifiers use the same boolean language"
+    (regexp-match? "(a+?)+?b|c" "aaab"))
+  (test-assert "empty regular DFA result respects start beyond text"
+    (not (regexp-match? "(a*)*b|c" "a" 2))))
+
 (test-group "backtrack limit"
   (test-assert "limit triggers"
     (guard (e ((regexp-backtrack-limit? e) #t) (else #f))
@@ -518,7 +695,7 @@
     "" (match-sub "(a+)(a*)" "aaa" 2))
   (test-equal "greedy gives back more"
     "a" (match-sub "(a+)(a+)c" "aaac" 2))
-  (test-assert "possessive not supported is greedy"
+  (test-assert "ordinary greedy quantifier retains backtracking"
     (regexp-match? "^a+a$" "aaa"))
   (test-assert "nested alt backtrack"
     (regexp-match? "^(a|b|c)+d$" "abcabd"))

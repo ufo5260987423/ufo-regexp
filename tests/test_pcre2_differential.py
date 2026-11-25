@@ -12,9 +12,10 @@ from generate_differential import generate_cases, scheme_string
 ROOT = Path(__file__).resolve().parent.parent
 PCRE2_MULTILINE = 0x00000400
 PCRE2_MATCH_UNSET_BACKREF = 0x00000200
+PCRE2_UTF = 0x00080000
 PCRE2_ERROR_NOMATCH = -1
 
-ATOMIC_CASES = [
+DIRECTED_CASES = [
     ("^(?>a|ab)c$", "abc"),
     ("^(?:a|ab)c$", "abc"),
     ("^a++a$", "aaa"),
@@ -23,6 +24,73 @@ ATOMIC_CASES = [
     ("^a{1,2}a$", "aa"),
     ("^(?:(?>a(b))c|ab)$", "ab"),
     ("^(?>a(b))\\1$", "abb"),
+    ("(?<=foo)bar", "foobar"),
+    ("(?<=foo)bar", "fobar"),
+    ("(?<!foo)bar", "xxbar"),
+    ("(?<!foo)bar", "foobar"),
+    ("(?<!a)b", "b"),
+    ("(?<=ab|cd)x", "xxcdx"),
+    ("(?<=a{2})b", "aab"),
+    ("(?<=a(b))c", "abc"),
+    ("(?<=(a))\\1", "aa"),
+    ("b\\Z", "a\nb\n"),
+    ("b\\z", "a\nb\n"),
+    ("(?i)abc", "xxAbC"),
+    ("(?i:ab)c", "ABc"),
+    ("(?i:ab)c", "ABC"),
+    ("(?i:ab(?-i:cd))", "ABcd"),
+    ("^(?i)[^a]+$", "A"),
+    ("^(?i)(ab)\\1$", "abAB"),
+    ("^(?i)(?<x>ab)\\k<x>$", "abAB"),
+    ("^(?i:(ab))\\1$", "abAB"),
+    ("(?s)a.c", "a\nc"),
+    ("(?-m)^b", "a\nb"),
+    ("(?-m)b$", "a\nb\nc"),
+    ("(?-m)b$", "a\nb\n"),
+    ("(?x) a \\s+ b # comment\n", "a b"),
+    ("(?x)a\\#b", "a#b"),
+    ("^(?x)[ a]+$", " a"),
+    ("\\p{L}+", "日abc"),
+    ("\\pL+", "日abc"),
+    ("\\p{Lu}+", "ABC"),
+    ("\\p{Script=Greek}+", "αΩ"),
+    ("\\p{sc=Greek}+", "αΩ"),
+    ("\\p{Han}+", "日本"),
+    ("\\P{L}+", "123"),
+    ("\\P{L}+", "abc"),
+    ("^[\\p{Greek}\\p{Nd}]+$", "αΩ12"),
+    ("^[^\\p{L}]+$", "123"),
+    ("\\p{Alphabetic}+", "日abc"),
+    ("\\p{White_Space}", " "),
+    ("\\p{Emoji}", "🙂"),
+    ("\\p{Extended_Pictographic}", "🙂"),
+    ("^(?i)\\p{Lu}+$", "abc"),
+    ("^(?i)σ$", "ς"),
+    ("^(a)?b(?(1)c|d)$", "abc"),
+    ("^(a)?b(?(1)c|d)$", "bd"),
+    ("^(a)?b(?(1)c|d)$", "ab"),
+    ("^(a)?b(?(1)c)$", "b"),
+    ("^(?<x>a)?b(?(<x>)c|d)$", "bd"),
+    ("^(?(?=a)a|b)$", "a"),
+    ("^(?(?=a)a|b)$", "b"),
+    ("^(?(?!a)b|c)$", "b"),
+    ("^(?(?!a)b|c)$", "c"),
+    ("^(?(?!a)b|c)$", "a"),
+    ("^(\\((?:[^()]|(?1))*\\))$", "(a(b)c)"),
+    ("^(\\((?:[^()]|(?1))*\\))$", "(()"),
+    ("^(\\((?:[^()]|(?1))*\\))$", "((x))"),
+    ("^(?(DEFINE)(?<pair>\\((?:[^()]|(?&pair))*\\)))(?&pair)$", "((x))"),
+    ("^(\\((?1)?(?(R)z|)\\))$", "((z))"),
+    ("^(\\((?1)?(?(R)z|)\\))$", "(z)"),
+    ("a(*FAIL)b|ac", "ac"),
+    ("^a(*ACCEPT)b$", "a"),
+    ("a(*PRUNE)b", "ab"),
+    ("^(?:a(*PRUNE)b|ac)", "ac"),
+    ("(?:a(*COMMIT)b|ac)", "xac"),
+    ("aa(*SKIP)b|aac", "aaac"),
+    ("aa(*PRUNE)b|aac", "aaac"),
+    ("\\Aa(*PRUNE)b|ac", "acxac"),
+    ("(?:aa(*SKIP)(*FAIL)|aac)", "aaac"),
 ]
 
 
@@ -70,13 +138,15 @@ class Pcre2:
         self.lib.pcre2_get_ovector_pointer_8.argtypes = [ctypes.c_void_p]
 
     def match(self, pattern, text):
-        pattern_bytes = pattern.encode("ascii")
-        text_bytes = text.encode("ascii")
+        unicode_mode = any(ord(c) > 127 for c in pattern + text)
+        pattern_bytes = pattern.encode("utf-8" if unicode_mode else "ascii")
+        text_bytes = text.encode("utf-8" if unicode_mode else "ascii")
         error = ctypes.c_int()
         error_offset = ctypes.c_size_t()
         code = self.lib.pcre2_compile_8(
             pattern_bytes, len(pattern_bytes),
-            PCRE2_MULTILINE | PCRE2_MATCH_UNSET_BACKREF,
+            PCRE2_MULTILINE | PCRE2_MATCH_UNSET_BACKREF |
+            (PCRE2_UTF if unicode_mode else 0),
             ctypes.byref(error), ctypes.byref(error_offset), None,
         )
         if not code:
@@ -99,25 +169,38 @@ class Pcre2:
             count = self.lib.pcre2_get_ovector_count_8(data)
             vector = self.lib.pcre2_get_ovector_pointer_8(data)
             unset = ctypes.c_size_t(-1).value
-            return tuple(
+            spans = tuple(
                 None if vector[2 * index] == unset else
                 (vector[2 * index], vector[2 * index + 1])
                 for index in range(count)
+            )
+            if not unicode_mode:
+                return spans
+            offsets = {0: 0}
+            byte_offset = 0
+            for index, char in enumerate(text):
+                byte_offset += len(char.encode("utf-8"))
+                offsets[byte_offset] = index + 1
+            return tuple(
+                None if span is None else (offsets[span[0]], offsets[span[1]])
+                for span in spans
             )
         finally:
             self.lib.pcre2_match_data_free_8(data)
             self.lib.pcre2_code_free_8(code)
 
 
-def macro_results(cases):
+def macro_results(cases, boolean=False):
     calls = "".join(
-        "(report %d (regexp-match %s %s))\n" %
-        (index, scheme_string(pattern), scheme_string(text))
+        "(report %d (regexp-match%s %s %s))\n" %
+        (index, "?" if boolean else "", scheme_string(pattern), scheme_string(text))
         for index, (pattern, text) in enumerate(cases)
     )
-    program = r'''#!r6rs
-(import (rnrs (6)) (ufo regexp))
-(define (report index match)
+    reporter = r'''(define (report index match)
+  (display index)
+  (display (if match " 1" " 0"))
+  (newline))
+''' if boolean else r'''(define (report index match)
   (display index)
   (if (not match)
       (display " -1")
@@ -133,7 +216,8 @@ def macro_results(cases):
               (display (if end end -1)))
             (loop (+ group 1))))))
   (newline))
-''' + calls
+'''
+    program = "#!r6rs\n(import (rnrs (6)) (ufo regexp))\n" + reporter + calls
     with tempfile.TemporaryDirectory(prefix=".pcre2-diff-", dir=ROOT / "tests") as directory:
         script = Path(directory) / "oracle.sps"
         script.write_text(program, encoding="utf-8")
@@ -151,6 +235,11 @@ def macro_results(cases):
     for line in result.stdout.splitlines():
         fields = [int(field) for field in line.split()]
         index = fields[0]
+        if boolean:
+            if len(fields) != 2 or fields[1] not in (0, 1):
+                raise RuntimeError("Bad Scheme boolean output: " + line)
+            results[index] = bool(fields[1])
+            continue
         if fields[1] == -1:
             results[index] = None
             continue
@@ -212,25 +301,36 @@ def minimize_failure(pattern, text, pcre2):
 
 
 def main():
-    cases = generate_cases() + ATOMIC_CASES
+    cases = generate_cases() + DIRECTED_CASES
     pcre2 = Pcre2()
     scheme = macro_results(cases)
+    scheme_boolean = macro_results(cases, boolean=True)
     failures = []
+    boolean_failures = []
     for index, (pattern, text) in enumerate(cases):
         expected = pcre2.match(pattern, text)
         actual = scheme[index]
         if expected != actual:
             failures.append((pattern, text, expected, actual))
+        boolean_actual = scheme_boolean[index]
+        if (expected is not None) != boolean_actual:
+            boolean_failures.append((pattern, text, expected is not None, boolean_actual))
     for pattern, text, expected, actual in failures[:20]:
         print("FAIL %r on %r\n  PCRE2: %r\n  Scheme: %r" %
+              (pattern, text, expected, actual))
+    for pattern, text, expected, actual in boolean_failures[:20]:
+        print("BOOLEAN FAIL %r on %r\n  PCRE2: %r\n  Scheme: %r" %
               (pattern, text, expected, actual))
     if failures:
         pattern, text = minimize_failure(failures[0][0], failures[0][1], pcre2)
         print("Minimal failure: %r on %r\n  PCRE2: %r\n  Scheme: %r" %
               (pattern, text, pcre2.match(pattern, text), macro_results([(pattern, text)])[0]))
-        print("PCRE2 differential: %d/%d cases failed" % (len(failures), len(cases)))
+    if failures or boolean_failures:
+        print("PCRE2 differential: %d/%d full and %d/%d boolean cases failed" %
+              (len(failures), len(cases), len(boolean_failures), len(cases)))
         return 1
-    print("PCRE2 differential: %d cases passed" % len(cases))
+    print("PCRE2 differential: %d full + %d boolean cases passed" %
+          (len(cases), len(cases)))
     return 0
 
 

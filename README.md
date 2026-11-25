@@ -13,15 +13,20 @@ fallback.
 * PCRE-like string syntax and SRE s-expression syntax (SRFI-115 style)
 * literals, `.`, alternation, and Unicode characters
 * character classes and `\d \D \w \W \s \S`, `\xHH`, `\uHHHH`
+* Unicode 15.1 general categories, scripts, and binary properties via `\p{...}` / `\P{...}`
 * greedy, lazy, bounded, and possessive quantifiers, plus atomic groups
 * capturing, non-capturing, and named groups
-* backreferences and zero-width lookahead
-* `^ $ \b \B \A \z` anchors
+* backreferences, zero-width lookahead, and fixed-width lookbehind
+* group/assertion conditionals, numbered/named recursion, and `DEFINE` subroutines
+* `FAIL`, `ACCEPT`, `PRUNE`, `COMMIT`, and `SKIP` backtracking controls
+* inline/scoped `i`, `m`, `s`, and `x` options with Unicode simple case folding
+* `^ $ \b \B \A \z \Z` anchors
 * match, replace, replace-all, split, fold, and count APIs
 * static `regexp-obj` values usable with the ordinary accessors
 * macro-generated anchored matchers and prioritized lexer rules
 * character-class bitmaps, scan loops, literal-prefix BMH with KMP fallback,
   adaptive required-string prechecks, capture-liveness analysis, and literal-rule Tries
+* expansion-time DFA determinization for eligible regular boolean queries
 * match-object-free fold specialization, cross-group possessive repetition, and
   streaming replace-all output
 * `regexp-backtrack-limit` for generated backtracking code
@@ -107,6 +112,22 @@ Replacement, split, and SRE composition are also handled during expansion:
 (rx-match? (rx `(: ,'(: "user" "-") (+ numeric))) "user-1234")
 ```
 
+Inline options can change the rest of the current group or use a scoped body:
+
+```scheme
+(regexp-match? "(?i:hello)\\s+world" "Hello world") ; => #t
+(regexp-match? "(?s)a.c" "a\nc")                    ; => #t
+(regexp-match? "(?x)a \\s+ b # comment\n" "a b")   ; => #t
+(regexp-match? "(?<=foo)bar" "foobar")              ; => #t
+(regexp-match? "\\p{Script=Greek}+" "αΩ")          ; => #t
+(regexp-match? "^(\\((?:[^()]|(?1))*\\))$" "(a(b)c)") ; => #t
+```
+
+The historical default keeps `^` and `$` in multiline mode; use `(?-m)` for
+PCRE's single-line behavior. Lookbehind alternatives must currently have the
+same fixed width. Unicode property data is generated from Unicode 15.1.0 and
+compiled into the library; no external data files are read at runtime.
+
 ## Lexer generation
 
 ```scheme
@@ -136,8 +157,15 @@ PCRE string / SRE
 
 Character classes become bitmap constants, repetitions become scan loops,
 capture indices and literal lengths become constants, and verified literal
-candidates avoid redundant rematching. Generated code uses the same Chez
-optimization pipeline as ordinary Scheme code.
+candidates avoid redundant rematching. Large Unicode classes use sorted-range
+binary search. Generated code uses the same Chez optimization pipeline as
+ordinary Scheme code.
+
+For boolean queries with complex backtracking, a regular subset without anchors,
+lookaround, backreferences, or atomic groups can instead be determinized during
+macro expansion. The resulting DFA is emitted as native Scheme branches. There
+is no runtime NFA simulation or pattern compilation; oversized automata and
+unsupported nodes fall back to the ordinary generated matcher.
 
 ## Layout
 
@@ -148,6 +176,9 @@ ufo/regexp/ast.sls            AST nodes, charsets, and conditions
 ufo/regexp/parse.sls          string-syntax parser
 ufo/regexp/sre.sls            SRE-syntax compiler
 ufo/regexp/engine.sls         shared records and analysis helpers
+ufo/regexp/dfa.sls            expansion-time DFA construction
+ufo/regexp/unicode.sls        Unicode property lookup
+ufo/regexp/unicode-data.sls   generated Unicode 15.1 tables
 ufo/regexp/static.sls         explicit compile-time macros
 ufo/regexp/cgen.sls           specialized code generator
 ufo/regexp/lexer.sls          lexer generator
@@ -156,6 +187,8 @@ tests/test-static.sps         macro equivalence and regression tests
 tests/test-differential.sps   generated differential tests
 tests/test_pcre2_differential.py
                               optional independent PCRE2 differential test
+tools/generate_unicode_data.py
+                              regenerate the checked-in Unicode tables
 ```
 
 ## Running the tests
@@ -164,9 +197,9 @@ tests/test_pcre2_differential.py
 sh run-tests.sh
 ```
 
-The suites contain 252 public API tests, 660 macro tests, and 4855 generated
-assertions: 5767 in total. An additional 648 generated cases are checked directly
-against PCRE2:
+The suites contain 335 public API tests, 685 macro tests, and 5084 generated
+assertions: 6104 in total. An additional 715 full-match cases and 715 boolean
+cases are checked directly against PCRE2:
 
 ```sh
 python3 tests/test_pcre2_differential.py
@@ -176,14 +209,19 @@ PCRE2_LIBRARY=/path/to/libpcre2-8.so.0 python3 tests/test_pcre2_differential.py
 
 ## Differences from PCRE / known limitations
 
-* no runtime patterns, runtime compiler, interpreter, or optional NFA
-* no lookbehind (`(?<=...)`, `(?<!...)`)
-* no possessive quantifiers or atomic groups
-* no Unicode property classes; `\w \d \s` use ASCII semantics
+* no runtime patterns, runtime compiler, interpreter, or runtime NFA simulation
+* lookbehind requires fixed-width bodies, with equal-width alternatives
+* `\w \d \s` retain ASCII semantics; Unicode properties are available explicitly
+  through `\p{...}`; grapheme-cluster matching (`\X`) is not implemented
+* caseless matching uses simple case folding, not multi-character folds
 * backreferences inside negative lookaheads cannot participate
-* generated backtracking matchers can still take exponential time on pathological
-  patterns, guarded by required-string prechecks and `regexp-backtrack-limit`
-* in `regexp-split`, zero-length matches are not treated as delimiters
+* full match/capture paths can still take exponential time on pathological
+  patterns; required-string prechecks, eligible boolean DFAs, and
+  `regexp-backtrack-limit` mitigate but do not remove every such case
+* the DFA path covers eligible boolean queries only, not capture spans,
+  leftmost-first replacement, or patterns with assertions
+* relative subroutine references, callouts, `MARK`, `THEN`, and non-atomic
+  assertions are not implemented
 
 ## SRE syntax summary
 
@@ -206,6 +244,9 @@ bol eol bos eos wb nwb             anchors
 (char c) (char-range a b) (char-set "abc")
 (group name sre...)                named capture
 (look sre...) (neg-look sre...)    lookahead
+(look-behind sre...)               fixed-width lookbehind
+(neg-look-behind sre...)           negative fixed-width lookbehind
+(atomic sre...)                    atomic group
 (backref name-or-index)            backreference
 ```
 

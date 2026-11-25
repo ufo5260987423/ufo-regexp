@@ -244,6 +244,47 @@
   (not (let ((m (rx-match "^(?:(?>a(b))c|ab)$" "ab")))
          (regexp-match-submatch m 1))))
 
+(test-equal "rx positive lookbehind span and capture" '(3 4 "b")
+  (let ((m (rx-match "(?<=a(b))c" "zabc")))
+    (list (regexp-match-start m) (regexp-match-end m)
+          (regexp-match-submatch m 1))))
+(test-assert "rx negative lookbehind rejects match"
+  (not (rx-match? "(?<!ab)c" "abc")))
+(test-assert "rx negative lookbehind accepts other prefix"
+  (rx-match? "(?<!ab)c" "zac"))
+(test-assert "rx anchored lookbehind" (rx-prefix-match? "(?<=a)b" "ab" 1))
+(test-assert "SRE fixed-width lookbehind"
+  (rx-match? '(: (look-behind "a") "b") "ab"))
+
+(test-assert "rx scoped caseless matching" (rx-match? "(?i:ab)c" "ABc"))
+(test-assert "rx caseless backreference" (rx-match? "^(?i)(ab)\\1$" "abAB"))
+(test-assert "rx dotall" (rx-match? "(?s)a.c" "a\nc"))
+(test-assert "rx extended mode" (rx-match? "(?x)a \\s+ b # comment\n" "a b"))
+(test-assert "rx disabled multiline" (not (rx-match? "(?-m)^b" "a\nb")))
+(test-assert "rx final-newline anchor" (rx-match? "b\\Z" "a\nb\n"))
+(test-equal "rx replace-all preserves characters around empty matches" "|a|b|"
+  (rx-replace-all "" "ab" "|"))
+(test-equal "rx split uses empty delimiters" '("" "a" "b" "")
+  (rx-split "" "ab"))
+(test-equal "object split uses empty delimiters" '("" "a" "b" "")
+  (regexp-split (regexp "") "ab"))
+(test-assert "rx Unicode general category" (rx-match? "\\p{L}+" "日abc"))
+(test-assert "rx Unicode script" (rx-match? "\\p{Script=Greek}+" "αΩ"))
+(test-assert "rx Unicode binary property" (rx-match? "\\p{Emoji}" "🙂"))
+(test-assert "rx negated Unicode property" (not (rx-match? "^\\P{L}+$" "abc")))
+(test-assert "rx DFA failure does not consume backtrack budget"
+  (parameterize ((regexp-backtrack-limit 1))
+    (not (rx-match? "(a|aa)+b|c" (make-string 30 #\a)))))
+(test-assert "rx anchored DFA boolean"
+  (rx-prefix-match? "(a|aa)+b|c" "aaab" 0))
+(test-assert "rx conditional branches" (rx-match? "^(a)?b(?(1)c|d)$" "bd"))
+(test-assert "rx recursive balanced parentheses"
+  (rx-match? "^(\\((?:[^()]|(?1))*\\))$" "(a(b)c)"))
+(test-assert "rx PRUNE failure continuation"
+  (not (rx-match? "^(?:a(*PRUNE)b|ac)" "ac")))
+(test-assert "rx COMMIT aborts search" (not (rx-match? "(?:a(*COMMIT)b|ac)" "xac")))
+(test-assert "rx ACCEPT ends the match" (rx-match? "^a(*ACCEPT)b$" "a"))
+
 (test-equal "literal alternation shared-prefix match span" '(2 8)
   (let ((m (rx-match "(?:alpha|alpine|beta|gamma)" "xxalpine")))
     (list (regexp-match-start m) (regexp-match-end m))))

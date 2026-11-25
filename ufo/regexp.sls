@@ -295,20 +295,11 @@
                 (get-output-string out))
               (let ((ms (match-obj-start m))
                     (me (match-obj-end m)))
+                (put-string out text fstart (- ms fstart))
+                (put-string out (expand-subst subst m))
                 (if (= ms me)
-                    (if (< ms tlen)
-                        (begin
-                          (put-string out text fstart (- (+ ms 1) fstart))
-                          (put-string out (expand-subst subst m))
-                          (loop (+ ms 1) (+ ms 1)))
-                        (begin
-                          (put-string out text fstart (- ms fstart))
-                          (put-string out (expand-subst subst m))
-                          (get-output-string out)))
-                    (begin
-                      (put-string out text fstart (- ms fstart))
-                      (put-string out (expand-subst subst m))
-                      (loop me me)))))))))
+                    (loop ms (+ ms 1))
+                    (loop me me))))))))
 
   (define (%regexp-split-object pattern text)
     (let ((re (%require-regexp pattern 'regexp-split)))
@@ -317,11 +308,11 @@
           (cond
             ((not m)
              (reverse (cons (substring-to-end text fstart) acc)))
-            ((= (match-obj-start m) (match-obj-end m))
-             (loop fstart (+ (match-obj-end m) 1) acc))
             (else
-             (loop (match-obj-end m) (match-obj-end m)
-                   (cons (substring text fstart (match-obj-start m)) acc))))))))
+             (let ((ms (match-obj-start m))
+                   (me (match-obj-end m)))
+               (loop me (if (= ms me) (+ me 1) me)
+                     (cons (substring text fstart ms) acc)))))))))
 
   (define (%regexp-fold-object pattern kons knil text)
     (let ((re (%require-regexp pattern 'regexp-fold)))
