@@ -1,12 +1,8 @@
 # ufo-regexp
 
-Macro-compiled regular expressions for Chez Scheme, managed with
-[Akku.scm](https://akkuscm.org/).
+Macro-compiled regular expressions for Chez Scheme, managed with [Akku.scm](https://akkuscm.org/).
 
-This is a **macro-only** pure-Scheme implementation. Both supported syntaxes
-are parsed during macro expansion and compiled into specialized Scheme matcher
-code. There is no runtime CPS compiler, Pike NFA, interpreter, or dynamic-pattern
-fallback.
+This is a **macro-only** pure-Scheme implementation. Both supported syntaxes are parsed during macro expansion and compiled into specialized Scheme matcher code. There is no runtime CPS compiler, Pike NFA, interpreter, or dynamic-pattern fallback.
 
 ## Features
 
@@ -24,16 +20,13 @@ fallback.
 * match, replace, replace-all, split, fold, and count APIs
 * static `regexp-obj` values usable with the ordinary accessors
 * macro-generated anchored matchers and prioritized lexer rules
-* character-class bitmaps, scan loops, literal-prefix BMH with KMP fallback,
-  adaptive required-string prechecks, capture-liveness analysis, and literal-rule Tries
+* character-class bitmaps, scan loops, literal-prefix BMH with KMP fallback, adaptive required-string prechecks, capture-liveness analysis, and literal-rule Tries
 * expansion-time DFA determinization for eligible regular boolean queries
 * caseless literal BMH with KMP fallback and static Unicode case-fold tables
 * selective atomic-group capture snapshots and conditional recursion-state tracking
 * shared generated matchers and reduced generated-code size
-* match-object-free fold specialization, cross-group possessive repetition, and
-  streaming replace-all output
-* `regexp-backtrack-limit` for generated backtracking code
-  (default 10 000 000 steps; `#f` disables it)
+* match-object-free fold specialization, cross-group possessive repetition, and streaming replace-all output
+* `regexp-backtrack-limit` for generated backtracking code (default 10 000 000 steps; `#f` disables it)
 
 ## Requirements
 
@@ -66,13 +59,11 @@ A compiled object can be created once and passed as an ordinary Scheme value:
 ;; => "example"
 ```
 
-`regexp` is now a macro, not a runtime pattern compiler. Existing `regexp-obj`
-values remain first-class and `regexp` is idempotent on them.
+`regexp` is now a macro, not a runtime pattern compiler. Existing `regexp-obj` values remain first-class and `regexp` is idempotent on them.
 
 ## Dynamic patterns are rejected
 
-A pattern must be visible as a string, character, or quoted SRE literal during
-macro expansion. This no longer works:
+A pattern must be visible as a string, character, or quoted SRE literal during macro expansion. This no longer works:
 
 ```scheme
 (define pattern (read-line))
@@ -80,8 +71,7 @@ macro expansion. This no longer works:
 ;; assertion: dynamic patterns are unsupported
 ```
 
-The same restriction applies to `rx-*` with a variable pattern. There is no
-alternate runtime engine hidden behind these errors.
+The same restriction applies to `rx-*` with a variable pattern. There is no alternate runtime engine hidden behind these errors.
 
 ## Compile-time macros
 
@@ -103,9 +93,7 @@ alternate runtime engine hidden behind these errors.
 ;; => "a"
 ```
 
-`rx-match?` uses a result-only matcher and erases captures that are not read by
-backreferences. `rx-count` uses a span-only matcher. Replacement and split keep
-only captures required by the template or AST and use span results when possible.
+`rx-match?` uses a result-only matcher and erases captures that are not read by backreferences. `rx-count` uses a span-only matcher. Replacement and split keep only captures required by the template or AST and use span results when possible.
 
 Replacement, split, and SRE composition are also handled during expansion:
 
@@ -126,10 +114,7 @@ Inline options can change the rest of the current group or use a scoped body:
 (regexp-match? "^(\\((?:[^()]|(?1))*\\))$" "(a(b)c)") ; => #t
 ```
 
-The historical default keeps `^` and `$` in multiline mode; use `(?-m)` for
-PCRE's single-line behavior. Lookbehind alternatives must currently have the
-same fixed width. Unicode property data is generated from Unicode 15.1.0 and
-compiled into the library; no external data files are read at runtime.
+The historical default keeps `^` and `$` in multiline mode; use `(?-m)` for PCRE's single-line behavior. Lookbehind alternatives must currently have the same fixed width. Unicode property data is generated from Unicode 15.1.0 and compiled into the library; no external data files are read at runtime.
 
 ## Lexer generation
 
@@ -145,8 +130,7 @@ compiled into the library; no external data files are read at runtime.
 (next-token "foo = 42" 0) ; => (values foo "foo" 3)
 ```
 
-Rules retain source-order priority. Per-character bitmasks skip impossible
-rules, and contiguous literal rules share a Trie without changing that priority.
+Rules retain source-order priority. Per-character bitmasks skip impossible rules, and contiguous literal rules share a Trie without changing that priority.
 
 ## How compilation works
 
@@ -158,17 +142,9 @@ PCRE string / SRE
   -> native matcher code
 ```
 
-Character classes become bitmap constants, repetitions become scan loops,
-capture indices and literal lengths become constants, and verified literal
-candidates avoid redundant rematching. Large Unicode classes use sorted-range
-binary search. Generated code uses the same Chez optimization pipeline as
-ordinary Scheme code.
+Character classes become bitmap constants, repetitions become scan loops, capture indices and literal lengths become constants, and verified literal candidates avoid redundant rematching. Large Unicode classes use sorted-range binary search. Generated code uses the same Chez optimization pipeline as ordinary Scheme code.
 
-For boolean queries with complex backtracking, a regular subset without anchors,
-lookaround, backreferences, or atomic groups can instead be determinized during
-macro expansion. The resulting DFA is emitted as native Scheme branches. There
-is no runtime NFA simulation or pattern compilation; oversized automata and
-unsupported nodes fall back to the ordinary generated matcher.
+For boolean queries with complex backtracking, a regular subset without anchors, lookaround, backreferences, or atomic groups can instead be determinized during macro expansion. The resulting DFA is emitted as native Scheme branches. There is no runtime NFA simulation or pattern compilation; oversized automata and unsupported nodes fall back to the ordinary generated matcher.
 
 ## Layout
 
@@ -188,10 +164,8 @@ ufo/regexp/lexer.sls          lexer generator
 tests/test-regexp.sps         public macro API tests
 tests/test-static.sps         macro equivalence and regression tests
 tests/test-differential.sps   generated differential tests
-tests/test_pcre2_differential.py
-                              optional independent PCRE2 differential test
-tools/generate_unicode_data.py
-                              regenerate the checked-in Unicode tables
+tests/test_pcre2_differential.py  optional independent PCRE2 differential test
+tools/generate_unicode_data.py  regenerate the checked-in Unicode tables
 ```
 
 ## Running the tests
@@ -200,9 +174,7 @@ tools/generate_unicode_data.py
 sh run-tests.sh
 ```
 
-The suites contain 345 public API tests, 690 macro tests, and 5084 generated
-assertions: 6119 in total. An additional 723 full-match cases and 723 boolean
-cases are checked directly against PCRE2:
+The suites contain 345 public API tests, 690 macro tests, and 5084 generated assertions: 6119 in total. An additional 723 full-match cases and 723 boolean cases are checked directly against PCRE2:
 
 ```sh
 python3 tests/test_pcre2_differential.py
@@ -214,17 +186,12 @@ PCRE2_LIBRARY=/path/to/libpcre2-8.so.0 python3 tests/test_pcre2_differential.py
 
 * no runtime patterns, runtime compiler, interpreter, or runtime NFA simulation
 * lookbehind requires fixed-width bodies, with equal-width alternatives
-* `\w \d \s` retain ASCII semantics; Unicode properties are available explicitly
-  through `\p{...}`; grapheme-cluster matching (`\X`) is not implemented
+* `\w \d \s` retain ASCII semantics; Unicode properties are available explicitly through `\p{...}`; grapheme-cluster matching (`\X`) is not implemented
 * caseless matching uses simple case folding, not multi-character folds
 * backreferences inside negative lookaheads cannot participate
-* full match/capture paths can still take exponential time on pathological
-  patterns; required-string prechecks, eligible boolean DFAs, and
-  `regexp-backtrack-limit` mitigate but do not remove every such case
-* the DFA path covers eligible boolean queries only, not capture spans,
-  leftmost-first replacement, or patterns with assertions
-* relative subroutine references, callouts, `MARK`, `THEN`, and non-atomic
-  assertions are not implemented
+* full match/capture paths can still take exponential time on pathological patterns; required-string prechecks, eligible boolean DFAs, and `regexp-backtrack-limit` mitigate but do not remove every such case
+* the DFA path covers eligible boolean queries only, not capture spans, leftmost-first replacement, or patterns with assertions
+* relative subroutine references, callouts, `MARK`, `THEN`, and non-atomic assertions are not implemented
 
 ## SRE syntax summary
 
