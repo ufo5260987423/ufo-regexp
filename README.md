@@ -23,7 +23,9 @@ This is a **macro-only** pure-Scheme implementation. Both supported syntaxes are
 * character-class bitmaps, scan loops, literal-prefix BMH with KMP fallback, adaptive required-string prechecks, capture-liveness analysis, and literal-rule Tries
 * expansion-time DFA determinization for eligible regular boolean queries
 * caseless literal BMH with KMP fallback and static Unicode case-fold tables
-* selective atomic-group capture snapshots and conditional recursion-state tracking
+* operation-scoped match workspaces and flat capture offset vectors with -1 for unset groups
+* capture undo logs, lightweight pre-saving for small atomic groups, and direct single-character case-fold lookup
+* conditional recursion-state tracking with vector activity stacks
 * shared generated matchers and reduced generated-code size
 * match-object-free fold specialization, cross-group possessive repetition, and streaming replace-all output
 * `regexp-backtrack-limit` for generated backtracking code (default 10 000 000 steps; `#f` disables it)
@@ -142,7 +144,7 @@ PCRE string / SRE
   -> native matcher code
 ```
 
-Character classes become bitmap constants, repetitions become scan loops, capture indices and literal lengths become constants, and verified literal candidates avoid redundant rematching. Large Unicode classes use sorted-range binary search. Generated code uses the same Chez optimization pipeline as ordinary Scheme code.
+Character classes become bitmap constants, repetitions become scan loops, capture indices and literal lengths become constants, and verified literal candidates avoid redundant rematching. Large Unicode classes use sorted-range binary search. Capture spans are stored as flat start/end offsets. Small atomic groups save captures directly, while larger or recursive groups restore them through an undo log. Generated code uses the same Chez optimization pipeline as ordinary Scheme code.
 
 For boolean queries with complex backtracking, a regular subset without anchors, lookaround, backreferences, or atomic groups can instead be determinized during macro expansion. The resulting DFA is emitted as native Scheme branches. There is no runtime NFA simulation or pattern compilation; oversized automata and unsupported nodes fall back to the ordinary generated matcher.
 
@@ -174,7 +176,7 @@ tools/generate_unicode_data.py  regenerate the checked-in Unicode tables
 sh run-tests.sh
 ```
 
-The suites contain 345 public API tests, 690 macro tests, and 5084 generated assertions: 6119 in total. An additional 723 full-match cases and 723 boolean cases are checked directly against PCRE2:
+The suites contain 348 public API tests, 692 macro tests, and 5084 generated assertions: 6124 in total. An additional 726 full-match cases and 726 boolean cases are checked directly against PCRE2:
 
 ```sh
 python3 tests/test_pcre2_differential.py

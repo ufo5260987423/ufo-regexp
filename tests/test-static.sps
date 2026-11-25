@@ -249,6 +249,12 @@
 (test-assert "rx atomic failure restores captures"
   (not (let ((m (rx-match "^(?:(?>a(b))c|ab)$" "ab")))
          (regexp-match-submatch m 1))))
+(test-assert "rx nested atomic failure restores all captures"
+  (not (let ((m (rx-match "^(?:(?>a(?>b(c))d|ab))e$" "abe")))
+         (regexp-match-submatch m 1))))
+(test-assert "rx capture undo log grows"
+  (rx-match? "^(?>a(b)(c)(d)(e)(f)(g)(h))\\6\\5\\4\\3\\2\\1$"
+             "abcdefghgfedcb"))
 
 (test-equal "rx positive lookbehind span and capture" '(3 4 "b")
   (let ((m (rx-match "(?<=a(b))c" "zabc")))

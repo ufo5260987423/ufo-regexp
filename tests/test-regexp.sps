@@ -368,7 +368,12 @@
   (test-assert "atomic failure restores captures"
     (not (match-sub "^(?:(?>a(b))c|ab)$" "ab" 1)))
   (test-equal "atomic success preserves captures for backreferences"
-    "b" (match-sub "^(?>a(b))\\1$" "abb" 1)))
+    "b" (match-sub "^(?>a(b))\\1$" "abb" 1))
+  (test-assert "nested atomic failure restores all captures"
+    (not (match-sub "^(?:(?>a(?>b(c))d|ab))e$" "abe" 1)))
+  (test-assert "capture undo log grows and preserves backreferences"
+    (regexp-match? "^(?>a(b)(c)(d)(e)(f)(g)(h))\\6\\5\\4\\3\\2\\1$"
+                   "abcdefghgfedcb")))
 
 ;;; ------------------------------------------------------------------
 ;;; Whole-text API
@@ -625,6 +630,8 @@
     (regexp-match? "^(\\((?:[^()]|(?1))*\\))$" "(a(b)c)"))
   (test-assert "unbalanced recursion fails"
     (not (regexp-match? "^(\\((?:[^()]|(?1))*\\))$" "(()")))
+  (test-assert "deep recursion grows the vector activity stack"
+    (regexp-match? "^(\\((?:[^()]|(?1))*\\))$" "((((((((((x))))))))))"))
   (test-equal "subroutine retains its capture" "((x))"
     (match-sub "^(\\((?:[^()]|(?1))*\\))$" "((x))" 1))
   (test-assert "named DEFINE and subroutine call"

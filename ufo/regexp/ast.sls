@@ -175,17 +175,37 @@
                unicode-case-fold-data)))
   case-fold-groups)
 
+(define case-fold-table-cache #f)
+
+(define (case-fold-table)
+  (unless case-fold-table-cache
+    (let ((table (make-eqv-hashtable)))
+      (for-each
+       (lambda (group)
+         (let ((ranges (append-map charset-of-char group)))
+           (for-each (lambda (c) (hashtable-set! table c ranges)) group)))
+       (all-case-fold-groups))
+      (set! case-fold-table-cache table)))
+  case-fold-table-cache)
+
+(define (direct-case-fold cs)
+  (cond ((hashtable-ref (case-fold-table) (caar cs) #f)
+         => (lambda (members) (charset-normalize (append cs members))))
+        (else #f)))
+
 (define (charset-case-fold cs)
-  (let ((members
-         (let loop ((groups (all-case-fold-groups)) (extra '()))
-           (if (null? groups)
-               extra
-               (let ((chars (car groups)))
-                 (if (exists (lambda (c) (charset-contains? cs c)) chars)
-                     (loop (cdr groups)
-                           (append (append-map charset-of-char chars) extra))
-                     (loop (cdr groups) extra)))))))
-    (charset-normalize (append cs members))))
+  (if (and (pair? cs) (null? (cdr cs)) (char=? (caar cs) (cdar cs)))
+      (or (direct-case-fold cs) cs)
+      (let ((members
+             (let loop ((groups (all-case-fold-groups)) (extra '()))
+               (if (null? groups)
+                   extra
+                   (let ((chars (car groups)))
+                     (if (exists (lambda (c) (charset-contains? cs c)) chars)
+                         (loop (cdr groups)
+                               (append (append-map charset-of-char chars) extra))
+                         (loop (cdr groups) extra)))))))
+        (charset-normalize (append cs members)))))
 
 (define (charset-union* sets)
   (charset-normalize (apply append sets)))

@@ -39,7 +39,7 @@
            (and r
                 (let ((groups (cdr r)))
                   (make-match-obj t
-                                  (car (vector-ref groups 0))
+                                  (vector-ref groups 0)
                                   (car r)
                                   groups
                                   ns))))))))
@@ -110,12 +110,17 @@
              (lambda ()
                (gen-fold-searcher (strip-quote (syntax->datum #'pattern))
                                   (syntax->datum #'kons)))
-           (lambda (searcher names span?)
+           (lambda (searcher names span? ngroups capture-state?)
              (with-syntax ((m (datum->syntax #'regexp-fold searcher))
                            (k #'kons)
                            (n #'knil)
                            (t #'text)
                            (ns (datum->syntax #'regexp-fold names))
+                           (gs-init (datum->syntax
+                                     #'regexp-fold
+                                     (if capture-state?
+                                         `(make-vector ,(* 2 ngroups) -1)
+                                         #f)))
                            (next (datum->syntax
                                    #'regexp-fold
                                    (if (pattern-nullable?
@@ -123,7 +128,8 @@
                                        '(if (= start end) (+ end 1) end)
                                        'end))))
                (if span?
-                   #'(let ((mm m) (start-box (make-vector 1 0)))
+                   #'(let ((mm (m gs-init))
+                           (start-box (make-vector 1 0)))
                        (let loop ((from 0) (acc n))
                          (let ((r (mm t from start-box)))
                            (if (not r)
@@ -132,13 +138,13 @@
                                      (end r))
                                  (loop next
                                        (k #f acc)))))))
-                   #'(let ((mm m))
+                   #'(let ((mm (m gs-init)))
                        (let loop ((from 0) (acc n))
                          (let ((r (mm t from)))
                            (if (not r)
                                acc
                                (let* ((groups (cdr r))
-                                      (start (car (vector-ref groups 0)))
+                                      (start (vector-ref groups 0))
                                       (end (car r)))
                                  (loop next
                                        (k (make-match-obj t start end groups ns)
@@ -193,7 +199,7 @@
     (let ((re (%require-regexp pattern 'regexp-match)))
       (let ((r ((regexp-obj-matcher re) text start)))
         (and r
-             (make-match-obj text (car (vector-ref (cdr r) 0)) (car r)
+             (make-match-obj text (vector-ref (cdr r) 0) (car r)
                              (cdr r) (regexp-obj-names re))))))
 
   (define (%regexp-match?-object pattern text start)
@@ -204,27 +210,35 @@
 
   (define (%group-index m group)
     (let ((idx (resolve-group-index (match-obj-names m) group)))
-      (unless (and idx (< idx (vector-length (match-obj-groups m))))
+      (unless (and idx (< (* 2 idx) (vector-length (match-obj-groups m))))
         (assertion-violation 'regexp-match "no such group" group))
       idx))
 
-  (define (%group m group)
-    (vector-ref (match-obj-groups m) (%group-index m group)))
+  (define (%group-start m group)
+    (let ((start (vector-ref (match-obj-groups m) (* 2 (%group-index m group)))))
+      (and (>= start 0) start)))
+
+  (define (%group-end m group)
+    (let* ((groups (match-obj-groups m))
+           (index (* 2 (%group-index m group)))
+           (start (vector-ref groups index))
+           (end (vector-ref groups (+ index 1))))
+      (and (>= start 0) (>= end 0) end)))
 
   (define (regexp-match-start m . maybe-group)
-    (let ((g (%group m (if (null? maybe-group) 0 (car maybe-group)))))
-      (and g (car g))))
+    (%group-start m (if (null? maybe-group) 0 (car maybe-group))))
 
   (define (regexp-match-end m . maybe-group)
-    (let ((g (%group m (if (null? maybe-group) 0 (car maybe-group)))))
-      (and g (cdr g))))
+    (%group-end m (if (null? maybe-group) 0 (car maybe-group))))
 
   (define (regexp-match-submatch m . maybe-group)
-    (let ((g (%group m (if (null? maybe-group) 0 (car maybe-group)))))
-      (and g (substring (match-obj-text m) (car g) (cdr g)))))
+    (let* ((group (if (null? maybe-group) 0 (car maybe-group)))
+           (start (%group-start m group))
+           (end (%group-end m group)))
+      (and start (substring (match-obj-text m) start end))))
 
   (define (regexp-match-count m)
-    (vector-length (match-obj-groups m)))
+    (/ (vector-length (match-obj-groups m)) 2))
 
   (define (regexp-match-names m)
     (map car (match-obj-names m)))

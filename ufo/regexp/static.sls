@@ -43,7 +43,7 @@
          (and r
               (let ((groups (cdr r)))
                 (make-match-obj t
-                                (car (vector-ref groups 0))
+                                (vector-ref groups 0)
                                 (car r)
                                 groups
                                 ns))))))))
@@ -136,12 +136,17 @@
            (lambda ()
              (gen-fold-searcher (strip-quote (syntax->datum #'pat))
                                 (syntax->datum #'kons)))
-         (lambda (searcher names span?)
+         (lambda (searcher names span? ngroups capture-state?)
            (with-syntax ((m (datum->syntax #'rx-fold searcher))
                          (k #'kons)
                          (n #'knil)
                          (t #'text)
                          (ns (datum->syntax #'rx-fold names))
+                         (gs-init (datum->syntax
+                                   #'rx-fold
+                                   (if capture-state?
+                                       `(make-vector ,(* 2 ngroups) -1)
+                                       #f)))
                          (next (datum->syntax
                                  #'rx-fold
                                  (if (pattern-nullable?
@@ -149,7 +154,8 @@
                                      '(if (= start end) (+ end 1) end)
                                      'end))))
              (if span?
-                 #'(let ((mm m) (start-box (make-vector 1 0)))
+                 #'(let ((mm (m gs-init))
+                         (start-box (make-vector 1 0)))
                      (let loop ((from 0) (acc n))
                        (let ((r (mm t from start-box)))
                          (if (not r)
@@ -158,13 +164,13 @@
                                    (end r))
                                (loop next
                                      (k #f acc)))))))
-                 #'(let ((mm m))
+                 #'(let ((mm (m gs-init)))
                      (let loop ((from 0) (acc n))
                        (let ((r (mm t from)))
                          (if (not r)
                              acc
                              (let* ((groups (cdr r))
-                                    (start (car (vector-ref groups 0)))
+                                    (start (vector-ref groups 0))
                                     (end (car r)))
                                (loop next
                                      (k (make-match-obj t start end
@@ -177,27 +183,33 @@
     (syntax-case stx ()
       ((_ pat text)
        (rx-literal? (strip-quote (syntax->datum #'pat)))
-       (with-syntax ((m (datum->syntax #'rx-count
-                          (gen-span-searcher
-                           (strip-quote (syntax->datum #'pat)))))
-                     (t #'text)
-                     (next (datum->syntax
-                             #'rx-count
-                             (if (pattern-nullable?
-                                  (strip-quote (syntax->datum #'pat)))
-                                 '(if (= start end) (+ end 1) end)
-                                 'end))))
-         #'(let ((mm m)
-                 (input t)
-                 (start-box (make-vector 1 0)))
-             (let loop ((from 0) (count 0))
-               (let ((r (mm input from start-box)))
+       (call-with-values
+           (lambda () (gen-span-searcher (strip-quote (syntax->datum #'pat))))
+         (lambda (searcher ngroups capture-state?)
+           (with-syntax ((m (datum->syntax #'rx-count searcher))
+                         (t #'text)
+                         (gs-init (datum->syntax
+                                   #'rx-count
+                                   (if capture-state?
+                                       `(make-vector ,(* 2 ngroups) -1)
+                                       #f)))
+                         (next (datum->syntax
+                                 #'rx-count
+                                 (if (pattern-nullable?
+                                      (strip-quote (syntax->datum #'pat)))
+                                     '(if (= start end) (+ end 1) end)
+                                     'end))))
+             #'(let ((mm (m gs-init))
+                     (input t)
+                     (start-box (make-vector 1 0)))
+                 (let loop ((from 0) (count 0))
+                   (let ((r (mm input from start-box)))
                  (if (not r)
                      count
                      (let ((start (vector-ref start-box 0))
                            (end r))
                        (loop next
-                             (+ count 1)))))))))
+                             (+ count 1)))))))))))
       ((_ pat text)
        #'(regexp-fold pat (lambda (m n) (+ n 1)) 0 text)))))
 
@@ -238,6 +250,21 @@
          #'(let ((ff f)) (ff t))))
       ((_ pat text) #'(regexp-split pat text)))))
 
+(define (%rx-legacy-call matcher text start)
+  (let ((r (matcher text start)))
+    (and r
+         (let ((groups (cdr r)))
+           (cons (car r)
+                 (let loop ((i 0) (out '()))
+                   (if (= i (vector-length groups))
+                       (list->vector (reverse out))
+                       (let ((start (vector-ref groups i)))
+                         (loop (+ i 2)
+                               (cons (if (< start 0)
+                                         #f
+                                         (cons start (vector-ref groups (+ i 1))))
+                                     out))))))))))
+
 ;; (define-rx name "pattern") compiles the pattern once at expansion
 ;; time and binds NAME to the generated searcher procedure
 ;;   name : (text start) -> (cons end groups) | #f
@@ -251,7 +278,9 @@
          (lambda (searcher names)
            (with-syntax ((n #'name)
                          (m (datum->syntax #'define-rx searcher)))
-             #'(define n m)))))
+             #'(define n
+                 (lambda (text start)
+                   (%rx-legacy-call m text start)))))))
       ((_ name pat) #'(define name (regexp pat))))))
 
 (define-syntax define-static-regexp

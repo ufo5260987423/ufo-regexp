@@ -1,337 +1,337 @@
-2026-11-25 12:54:39 CST
+2026-11-25 17:00:33 CST
 == static round 1 ==
 macro lit-search 	3.333333333333336e-5
-macro lit-anchor 	3.333333333333336e-5
+macro lit-anchor 	6.666666666666672e-5
 macro \d+ fold   	2.666666666666669e-4
-macro [a-z]+ fold	4.666666666666671e-4
-macro literal alt	1.6666666666666682e-4
-macro email scan 	2.0000000000000017e-4
-macro email fold 	1.6666666666666682e-4
-macro email spans	3.9999999999999666e-4
-macro email substr	4.666666666666671e-4
-macro email miss 	1.0000000000000009e-4
-macro miss groups	1.0000000000000009e-4
-macro backref    	1.3333333333333345e-4
-macro lookahead  	2.0000000000000017e-4
-macro required-str	0.0
-macro DFA miss   	1.0000000000000009e-4
-macro Unicode \p{sc}	5.333333333333338e-4
-macro lookbehind 	1.6666666666666682e-4
-macro caseless   	3.333333333333336e-5
-macro caseless miss	1.0000000000000009e-4
-macro caseless KMP 	0.0
-macro atomic capture	1.0000000000000009e-4
-macro conditional	1.3333333333333345e-4
-macro recursion  	1.3333333333333345e-4
-macro PRUNE      	3.333333333333336e-5
-== static round 2 ==
-macro lit-search 	3.333333333333336e-5
-macro lit-anchor 	3.333333333333336e-5
-macro \d+ fold   	2.3333333333333355e-4
 macro [a-z]+ fold	4.333333333333337e-4
-macro literal alt	1.3333333333333345e-4
-macro email scan 	1.6666666666666682e-4
-macro email fold 	1.3333333333333345e-4
-macro email spans	3.66666666666667e-4
+macro literal alt	1.6666666666666682e-4
+macro email scan 	2.3333333333333355e-4
+macro email fold 	1.6666666666666682e-4
+macro email spans	3.333333333333299e-4
 macro email substr	4.0000000000000034e-4
 macro email miss 	6.666666666666672e-5
 macro miss groups	6.666666666666672e-5
-macro backref    	1.3333333333333345e-4
-macro lookahead  	1.6666666666666682e-4
+macro backref    	1.0000000000000009e-4
+macro lookahead  	2.666666666666669e-4
 macro required-str	0.0
-macro DFA miss   	1.0000000000000009e-4
-macro Unicode \p{sc}	5.000000000000004e-4
-macro lookbehind 	2.3333333333333355e-4
-macro caseless   	3.333333333333336e-5
-macro caseless miss	6.666666666666672e-5
+macro DFA miss   	1.3333333333333345e-4
+macro Unicode \p{sc}	5.666666666666671e-4
+macro lookbehind 	1.6666666666666682e-4
+macro caseless   	6.666666666666672e-5
+macro caseless miss	1.0000000000000009e-4
 macro caseless KMP 	0.0
 macro atomic capture	1.0000000000000009e-4
 macro conditional	1.0000000000000009e-4
-macro recursion  	9.999999999999639e-5
+macro recursion  	1.6666666666666682e-4
 macro PRUNE      	3.333333333333336e-5
-== static round 3 ==
+== api round 1 ==
+rx-fold email count	2.4000000000000022e-4
+rx-count email	2.0000000000000017e-4
+static object groups	3.1999999999999916e-4
+rx-fold groups	2.100000000000002e-4
+full boolean no-match	4.1e-4
+specialized no-match	4.4e-4
+full grouped no-match	4.266666666666663e-4
+erased grouped no-match	4.2333333333333334e-4
+rx-fold literal count	3.8999999999999923e-4
+rx-count literal	3.8999999999999923e-4
+rx-replace-all spans	3.600000000000003e-4
+static object replace-all	4.699999999999993e-4
+rx-split spans	1.2000000000000011e-4
+lexer tokenize	0.0019399999999999995
+keyword tokenize	0.0026450000000000006
+== literal round 1 ==
+macro needle	5.000000000000004e-5
+naive needle	1.6666666666666682e-4
+macro long	1.999999999999965e-5
+naive long	1.6666666666666682e-4
+macro no-match	1.0000000000000009e-4
+naive no-match	3.2999999999999994e-4
+macro repetitive	2.866666666666669e-4
+naive repetitive	8.899999999999997e-4
+macro periodic	0.0016300000000000004
+== static round 2 ==
 macro lit-search 	6.666666666666672e-5
 macro lit-anchor 	3.333333333333336e-5
-macro \d+ fold   	2.3333333333333355e-4
-macro [a-z]+ fold	4.0000000000000034e-4
-macro literal alt	1.3333333333333345e-4
-macro email scan 	2.0000000000000017e-4
-macro email fold 	1.3333333333333345e-4
-macro email spans	3.66666666666667e-4
-macro email substr	4.0000000000000034e-4
-macro email miss 	6.666666666666302e-5
+macro \d+ fold   	3.0000000000000024e-4
+macro [a-z]+ fold	5.000000000000004e-4
+macro literal alt	1.6666666666666682e-4
+macro email scan 	2.666666666666669e-4
+macro email fold 	2.0000000000000017e-4
+macro email spans	4.0000000000000034e-4
+macro email substr	4.666666666666671e-4
+macro email miss 	1.0000000000000009e-4
+macro miss groups	1.0000000000000009e-4
+macro backref    	1.0000000000000009e-4
+macro lookahead  	2.0000000000000017e-4
+macro required-str	0.0
+macro DFA miss   	1.3333333333333345e-4
+macro Unicode \p{sc}	6.333333333333376e-4
+macro lookbehind 	2.3333333333332983e-4
+macro caseless   	3.333333333332966e-5
+macro caseless miss	1.0000000000000379e-4
+macro caseless KMP 	0.0
+macro atomic capture	1.3333333333333345e-4
+macro conditional	1.3333333333333345e-4
+macro recursion  	2.0000000000000017e-4
+macro PRUNE      	6.666666666666672e-5
+== api round 2 ==
+rx-fold email count	2.700000000000002e-4
+rx-count email	2.4000000000000022e-4
+static object groups	3.299999999999992e-4
+rx-fold groups	2.300000000000002e-4
+full boolean no-match	3.9999999999999996e-4
+specialized no-match	4.8000000000000045e-4
+full grouped no-match	5.699999999999994e-4
+erased grouped no-match	5.266666666666671e-4
+rx-fold literal count	5.000000000000004e-4
+rx-count literal	4.8000000000000045e-4
+rx-replace-all spans	4.699999999999993e-4
+static object replace-all	5.699999999999994e-4
+rx-split spans	1.6000000000000015e-4
+lexer tokenize	0.0023550000000000003
+keyword tokenize	0.002915000000000001
+== literal round 2 ==
+macro needle	5.333333333333301e-5
+naive needle	1.7666666666666682e-4
+macro long	2.666666666666669e-5
+naive long	2.1333333333333314e-4
+macro no-match	1.0666666666666676e-4
+naive no-match	3.733333333333333e-4
+macro repetitive	3.133333333333336e-4
+naive repetitive	9.566666666666664e-4
+macro periodic	0.0014199999999999998
+== static round 3 ==
+macro lit-search 	3.333333333333336e-5
+macro lit-anchor 	3.333333333333336e-5
+macro \d+ fold   	3.3333333333333365e-4
+macro [a-z]+ fold	4.666666666666671e-4
+macro literal alt	1.6666666666666682e-4
+macro email scan 	2.666666666666669e-4
+macro email fold 	2.0000000000000017e-4
+macro email spans	4.333333333333337e-4
+macro email substr	5.333333333333301e-4
+macro email miss 	1.0000000000000009e-4
 macro miss groups	1.0000000000000009e-4
 macro backref    	1.3333333333333345e-4
-macro lookahead  	1.6666666666666682e-4
+macro lookahead  	2.3333333333333355e-4
 macro required-str	0.0
 macro DFA miss   	1.0000000000000009e-4
-macro Unicode \p{sc}	5.333333333333338e-4
-macro lookbehind 	1.3333333333333345e-4
-macro caseless   	3.333333333333336e-5
-macro caseless miss	1.0000000000000009e-4
+macro Unicode \p{sc}	6.333333333333376e-4
+macro lookbehind 	1.666666666666705e-4
+macro caseless   	6.666666666666672e-5
+macro caseless miss	9.999999999999639e-5
 macro caseless KMP 	0.0
-macro atomic capture	6.666666666666672e-5
-macro conditional	1.0000000000000009e-4
-macro recursion  	1.3333333333333345e-4
-macro PRUNE      	3.333333333333336e-5
+macro atomic capture	1.3333333333333345e-4
+macro conditional	1.3333333333333345e-4
+macro recursion  	1.666666666666631e-4
+macro PRUNE      	6.666666666666672e-5
+== api round 3 ==
+rx-fold email count	2.700000000000002e-4
+rx-count email	2.300000000000002e-4
+static object groups	3.499999999999992e-4
+rx-fold groups	2.6000000000000025e-4
+full boolean no-match	4.166666666666667e-4
+specialized no-match	4.93333333333333e-4
+full grouped no-match	4.900000000000001e-4
+erased grouped no-match	5.000000000000004e-4
+rx-fold literal count	4.400000000000004e-4
+rx-count literal	4.499999999999993e-4
+rx-replace-all spans	4.1000000000000145e-4
+static object replace-all	6.000000000000005e-4
+rx-split spans	1.5000000000000123e-4
+lexer tokenize	0.00226
+keyword tokenize	0.0029900000000000013
+== literal round 3 ==
+macro needle	5.666666666666672e-5
+naive needle	1.8666666666666682e-4
+macro long	2.666666666666669e-5
+naive long	1.899999999999998e-4
+macro no-match	1.1333333333333307e-4
+naive no-match	3.833333333333333e-4
+macro repetitive	3.3333333333333365e-4
+naive repetitive	0.0010266666666666668
+macro periodic	0.0015133333333333331
 == cross-language round 1 ==
-lit-anchor	0.000002
-lit-search	0.000002
-cls-digits	0.000648
-cls-words	0.002021
-group-extract	0.000455
-group-miss	0.003582
+lit-anchor	0.000003
+lit-search	0.000003
+cls-digits	0.001028
+cls-words	0.002946
+group-extract	0.000600
+group-miss	0.004264
 quant-nested-match	0.000001
 quant-nested-big	0.000002
-look-ahead	0.000389
-backref	0.000280
+look-ahead	0.000446
+backref	0.000321
 backref-anchored	0.000000
 cat-backtrack	0.000000
-jit-lit-anchor	0.000006
-jit-lit-search	0.000006
-jit-cls-digits	0.000254
-jit-cls-words	0.000680
-jit-group-extract	0.000124
-jit-group-miss	0.000095
+jit-lit-anchor	0.000008
+jit-lit-search	0.000008
+jit-cls-digits	0.000378
+jit-cls-words	0.000954
+jit-group-extract	0.000175
+jit-group-miss	0.000132
 jit-quant-nested-match	0.000000
 jit-quant-nested-big	0.000001
-jit-look-ahead	0.000108
-jit-backref	0.000091
+jit-look-ahead	0.000146
+jit-backref	0.000118
 jit-backref-anchored	0.000000
 jit-cat-backtrack	0.000000
-lit-anchor	0.000308
-lit-search	0.000113
-cls-digits	0.002791
-cls-words	0.014139
-group-extract	0.007193
-group-miss	0.001859
-quant-nested-match	0.000011
-quant-nested-big	0.000022
+lit-anchor	0.000464
+lit-search	0.000151
+cls-digits	0.003450
+cls-words	0.018050
+group-extract	0.008614
+group-miss	0.002228
+quant-nested-match	0.000013
+quant-nested-big	0.000026
 look-ahead	N/A (POSIX has no lookahead)
-backref	0.005895
+backref	0.007244
 backref-anchored	0.000002
-cat-backtrack	0.000014
-lit-anchor	0.000795
-lit-search	0.000018
-cls-digits	0.002487
-cls-words	0.005700
-group-extract	0.001550
-group-miss	0.003347
-quant-nested-match	0.000001
-quant-nested-big	0.000002
-look-ahead	0.000804
-backref	0.000664
+cat-backtrack	0.000017
+lit-anchor	0.000933
+lit-search	0.000021
+cls-digits	0.002887
+cls-words	0.006429
+group-extract	0.001728
+group-miss	0.003741
+quant-nested-match	0.000003
+quant-nested-big	0.000003
+look-ahead	0.000938
+backref	0.000770
 backref-anchored	0.000001
-cat-backtrack	0.160230
-lit-anchor	0.000522
-lit-search	0.000063
-cls-digits	0.000598
-cls-words	0.002019
-group-extract	0.000536
-group-miss	0.005698
-quant-nested-match	0.000017
-quant-nested-big	0.000025
-look-ahead	0.000249
-backref	0.000281
-backref-anchored	0.000003
-cat-backtrack	0.143152
-== cross-language round 2 ==
-lit-anchor	0.000002
-lit-search	0.000002
-cls-digits	0.000639
-cls-words	0.002105
-group-extract	0.000452
-group-miss	0.003601
-quant-nested-match	0.000001
-quant-nested-big	0.000002
-look-ahead	0.000409
-backref	0.000277
-backref-anchored	0.000000
-cat-backtrack	0.000000
-jit-lit-anchor	0.000006
-jit-lit-search	0.000005
-jit-cls-digits	0.000276
-jit-cls-words	0.000720
-jit-group-extract	0.000130
-jit-group-miss	0.000101
-jit-quant-nested-match	0.000000
-jit-quant-nested-big	0.000001
-jit-look-ahead	0.000112
-jit-backref	0.000095
-jit-backref-anchored	0.000000
-jit-cat-backtrack	0.000000
-lit-anchor	0.000399
-lit-search	0.000132
-cls-digits	0.002983
-cls-words	0.014839
-group-extract	0.007356
-group-miss	0.001895
-quant-nested-match	0.000011
-quant-nested-big	0.000022
-look-ahead	N/A (POSIX has no lookahead)
-backref	0.006087
-backref-anchored	0.000002
-cat-backtrack	0.000014
-lit-anchor	0.000818
-lit-search	0.000018
-cls-digits	0.002511
-cls-words	0.005731
-group-extract	0.001556
-group-miss	0.003345
-quant-nested-match	0.000001
-quant-nested-big	0.000002
-look-ahead	0.000779
-backref	0.000684
-backref-anchored	0.000001
-cat-backtrack	0.163273
-lit-anchor	0.000554
-lit-search	0.000067
-cls-digits	0.000577
-cls-words	0.002275
-group-extract	0.000560
-group-miss	0.005389
+cat-backtrack	0.185449
+lit-anchor	0.000639
+lit-search	0.000075
+cls-digits	0.000688
+cls-words	0.002046
+group-extract	0.000589
+group-miss	0.006118
 quant-nested-match	0.000017
 quant-nested-big	0.000028
-look-ahead	0.000230
-backref	0.000288
-backref-anchored	0.000003
-cat-backtrack	0.131690
-== cross-language round 3 ==
-lit-anchor	0.000002
-lit-search	0.000002
-cls-digits	0.000641
-cls-words	0.002025
-group-extract	0.000441
-group-miss	0.003474
+look-ahead	0.000277
+backref	0.000322
+backref-anchored	0.000004
+cat-backtrack	0.174011
+== cross-language round 2 ==
+lit-anchor	0.000003
+lit-search	0.000003
+cls-digits	0.001009
+cls-words	0.002974
+group-extract	0.000584
+group-miss	0.004333
 quant-nested-match	0.000001
 quant-nested-big	0.000002
-look-ahead	0.000359
-backref	0.000260
+look-ahead	0.000432
+backref	0.000321
 backref-anchored	0.000000
 cat-backtrack	0.000000
-jit-lit-anchor	0.000006
-jit-lit-search	0.000006
-jit-cls-digits	0.000254
-jit-cls-words	0.000662
-jit-group-extract	0.000114
-jit-group-miss	0.000086
-jit-quant-nested-match	0.000000
-jit-quant-nested-big	0.000001
-jit-look-ahead	0.000097
-jit-backref	0.000082
+jit-lit-anchor	0.000008
+jit-lit-search	0.000008
+jit-cls-digits	0.000377
+jit-cls-words	0.000963
+jit-group-extract	0.000297
+jit-group-miss	0.000246
+jit-quant-nested-match	0.000001
+jit-quant-nested-big	0.000002
+jit-look-ahead	0.000220
+jit-backref	0.000197
 jit-backref-anchored	0.000000
 jit-cat-backtrack	0.000000
-lit-anchor	0.000313
-lit-search	0.000102
-cls-digits	0.002580
-cls-words	0.013040
-group-extract	0.006599
-group-miss	0.001726
-quant-nested-match	0.000010
-quant-nested-big	0.000020
+lit-anchor	0.000849
+lit-search	0.000212
+cls-digits	0.003988
+cls-words	0.018107
+group-extract	0.008928
+group-miss	0.002254
+quant-nested-match	0.000013
+quant-nested-big	0.000026
 look-ahead	N/A (POSIX has no lookahead)
-backref	0.005551
+backref	0.007208
 backref-anchored	0.000002
-cat-backtrack	0.000013
-lit-anchor	0.000735
-lit-search	0.000017
-cls-digits	0.002266
-cls-words	0.005202
-group-extract	0.001409
-group-miss	0.003057
+cat-backtrack	0.000017
+lit-anchor	0.000993
+lit-search	0.000021
+cls-digits	0.002939
+cls-words	0.006767
+group-extract	0.001733
+group-miss	0.003754
 quant-nested-match	0.000001
-quant-nested-big	0.000001
-look-ahead	0.000731
-backref	0.000623
+quant-nested-big	0.000002
+look-ahead	0.000902
+backref	0.000766
 backref-anchored	0.000001
-cat-backtrack	0.148064
-lit-anchor	0.000555
-lit-search	0.000060
-cls-digits	0.000525
-cls-words	0.002030
-group-extract	0.000500
-group-miss	0.005627
-quant-nested-match	0.000019
-quant-nested-big	0.000048
-look-ahead	0.000250
-backref	0.000311
+cat-backtrack	0.183078
+lit-anchor	0.000639
+lit-search	0.000075
+cls-digits	0.000662
+cls-words	0.002320
+group-extract	0.000608
+group-miss	0.006611
+quant-nested-match	0.000032
+quant-nested-big	0.000058
+look-ahead	0.000251
+backref	0.000308
+backref-anchored	0.000002
+cat-backtrack	0.331110
+== cross-language round 3 ==
+lit-anchor	0.000004
+lit-search	0.000005
+cls-digits	0.001275
+cls-words	0.004384
+group-extract	0.000743
+group-miss	0.006776
+quant-nested-match	0.000001
+quant-nested-big	0.000002
+look-ahead	0.000561
+backref	0.000478
+backref-anchored	0.000000
+cat-backtrack	0.000000
+jit-lit-anchor	0.000009
+jit-lit-search	0.000014
+jit-cls-digits	0.000448
+jit-cls-words	0.001279
+jit-group-extract	0.000364
+jit-group-miss	0.000270
+jit-quant-nested-match	0.000001
+jit-quant-nested-big	0.000002
+jit-look-ahead	0.000259
+jit-backref	0.000266
+jit-backref-anchored	0.000000
+jit-cat-backtrack	0.000000
+lit-anchor	0.001077
+lit-search	0.000269
+cls-digits	0.006962
+cls-words	0.031271
+group-extract	0.018885
+group-miss	0.005120
+quant-nested-match	0.000022
+quant-nested-big	0.000053
+look-ahead	N/A (POSIX has no lookahead)
+backref	0.013845
 backref-anchored	0.000004
-cat-backtrack	0.148980
-== api round 1 ==
-rx-fold email count	1.8000000000000015e-4
-rx-count email	1.7999999999999906e-4
-static object groups	3.600000000000003e-4
-rx-fold groups	1.7000000000000015e-4
-full boolean no-match	3.466666666666666e-4
-specialized no-match	3.366666666666666e-4
-full grouped no-match	3.399999999999999e-4
-erased grouped no-match	3.433333333333333e-4
-rx-fold literal count	3.099999999999992e-4
-rx-count literal	3.100000000000014e-4
-rx-replace-all spans	2.99999999999998e-4
-static object replace-all	4.499999999999993e-4
-rx-split spans	1.0000000000000009e-4
-lexer tokenize	0.0017599999999999994
-keyword tokenize	0.0022350000000000004
-== literal round 1 ==
-macro needle	4.000000000000004e-5
-naive needle	1.4000000000000012e-4
-macro long	1.666666666666668e-5
-naive long	1.4666666666666642e-4
-macro no-match	7.666666666666674e-5
-naive no-match	2.8666666666666657e-4
-macro repetitive	2.2333333333333352e-4
-naive repetitive	7.699999999999995e-4
-macro periodic	8.4e-4
-== api round 2 ==
-rx-fold email count	1.8000000000000015e-4
-rx-count email	1.8000000000000015e-4
-static object groups	3.600000000000003e-4
-rx-fold groups	1.8000000000000015e-4
-full boolean no-match	3.466666666666666e-4
-specialized no-match	3.433333333333333e-4
-full grouped no-match	3.399999999999999e-4
-erased grouped no-match	3.500000000000003e-4
-rx-fold literal count	3.099999999999992e-4
-rx-count literal	3.099999999999992e-4
-rx-replace-all spans	3.0000000000000024e-4
-static object replace-all	4.499999999999993e-4
-rx-split spans	1.0000000000000009e-4
-lexer tokenize	0.0017300000000000004
-keyword tokenize	0.00226
-== literal round 2 ==
-macro needle	3.66666666666667e-5
-naive needle	1.3333333333333307e-4
-macro long	1.3333333333333345e-5
-naive long	1.4333333333333345e-4
-macro no-match	7.666666666666674e-5
-naive no-match	2.7999999999999987e-4
-macro repetitive	2.166666666666665e-4
-naive repetitive	7.666666666666666e-4
-macro periodic	8.4e-4
-== api round 3 ==
-rx-fold email count	2.100000000000002e-4
-rx-count email	2.0000000000000017e-4
-static object groups	4.1000000000000037e-4
-rx-fold groups	1.8999999999999906e-4
-full boolean no-match	3.866666666666666e-4
-specialized no-match	3.8333333333333367e-4
-full grouped no-match	3.833333333333333e-4
-erased grouped no-match	3.86666666666667e-4
-rx-fold literal count	3.400000000000003e-4
-rx-count literal	3.400000000000003e-4
-rx-replace-all spans	3.299999999999992e-4
-static object replace-all	5.000000000000004e-4
-rx-split spans	1.2000000000000011e-4
-lexer tokenize	0.001915
-keyword tokenize	0.0024850000000000007
-== literal round 3 ==
-macro needle	4.000000000000004e-5
-naive needle	1.466666666666668e-4
-macro long	1.666666666666668e-5
-naive long	1.5666666666666645e-4
-macro no-match	8.333333333333341e-5
-naive no-match	3.166666666666666e-4
-macro repetitive	2.8333333333333357e-4
-naive repetitive	8.53333333333333e-4
-macro periodic	9.366666666666664e-4
+cat-backtrack	0.000027
+lit-anchor	0.001951
+lit-search	0.000046
+cls-digits	0.006655
+cls-words	0.015137
+group-extract	0.004136
+group-miss	0.008234
+quant-nested-match	0.000003
+quant-nested-big	0.000004
+look-ahead	0.002282
+backref	0.002004
+backref-anchored	0.000002
+cat-backtrack	0.457661
+lit-anchor	0.001256
+lit-search	0.000138
+cls-digits	0.001374
+cls-words	0.003680
+group-extract	0.001294
+group-miss	0.013434
+quant-nested-match	0.000057
+quant-nested-big	0.000073
+look-ahead	0.000298
+backref	0.000348
+backref-anchored	0.000005
+cat-backtrack	0.210854

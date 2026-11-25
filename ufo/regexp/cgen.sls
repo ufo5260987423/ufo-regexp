@@ -216,7 +216,7 @@
 
 (define accept-action
   '(lambda (pos groups fk)
-     (vector-set! groups 0 (cons (vector-ref groups 0) pos))
+     (vector-set! groups 1 pos)
      pos))
 
 (define accept-end-action
@@ -244,6 +244,70 @@
                      (loop (+ mid 1) hi))
                     (else #t))))))))
 
+(define (collect-captures node)
+  (cond ((not (pair? node)) '())
+        ((eq? (car node) '$group)
+         (cons (caddr node)
+               (let loop ((children (cdr node)) (out '()))
+                 (cond ((pair? children)
+                        (loop (cdr children)
+                              (append (collect-captures (car children)) out)))
+                       (else out)))))
+        (else
+         (let loop ((children (cdr node)) (out '()))
+           (cond ((pair? children)
+                  (loop (cdr children)
+                        (append (collect-captures (car children)) out)))
+                 (else out))))))
+
+(define (capture-indices node)
+  (let loop ((candidates (collect-captures node)) (out '()))
+    (if (null? candidates)
+        (reverse out)
+        (let ((index (car candidates)))
+          (if (memv index out)
+              (loop (cdr candidates) out)
+              (loop (cdr candidates) (cons index out)))))))
+
+(define (atomic-log-required? node)
+  (or (ast-any? (lambda (n) (eq? (car n) '$recurse)) node)
+      (> (length (capture-indices node)) 2)))
+
+(define (atomic-saved-bindings indices new-name)
+  (let loop ((xs indices) (out '()))
+    (if (null? xs)
+        (reverse out)
+        (let ((index (car xs)))
+          (loop (cdr xs)
+                (cons (list index (new-name) (new-name)) out))))))
+
+(define (atomic-restore-forms saved)
+  (let loop ((xs saved) (out '()))
+    (if (null? xs)
+        (reverse out)
+        (let* ((entry (car xs))
+               (index (car entry))
+               (old-s (cadr entry))
+               (old-e (caddr entry)))
+          (loop (cdr xs)
+                (cons `(begin
+                         (vector-set! groups ,(* index 2) ,old-s)
+                         (vector-set! groups ,(+ (* index 2) 1) ,old-e))
+                      out))))))
+
+(define (atomic-init-forms saved)
+  (let loop ((xs saved) (vars '()) (args '()))
+    (if (null? xs)
+        (cons (reverse vars) (reverse args))
+        (let* ((entry (car xs))
+               (index (car entry))
+               (old-s (cadr entry))
+               (old-e (caddr entry)))
+          (loop (cdr xs)
+                (cons old-s (cons old-e vars))
+                (cons `(vector-ref groups ,(* index 2))
+                      (cons `(vector-ref groups ,(+ (* index 2) 1)) args)))))))
+
 (define (cgen-make-searcher ast ngroups names . maybe-anchored)
   (let* ((anchored? (and (pair? maybe-anchored) (car maybe-anchored)))
          (result-mode (if (or (null? maybe-anchored)
@@ -251,15 +315,25 @@
                           'full
                           (cadr maybe-anchored)))
          (full-result? (eq? result-mode 'full))
+         (external-state?
+          (and (>= (length maybe-anchored) 4)
+               (car (cdddr maybe-anchored))))
          (ast (resolve-backrefs ast names ngroups))
          (capture-mask
           (cond ((and (pair? maybe-anchored)
                       (pair? (cdr maybe-anchored))
-                      (pair? (cddr maybe-anchored)))
+                      (pair? (cddr maybe-anchored))
+                      (caddr maybe-anchored))
                  (caddr maybe-anchored))
                 (full-result? (make-vector ngroups #t))
                 (else (capture-usage-mask ast ngroups))))
          (capture-state? (or full-result? (capture-mask-any? capture-mask)))
+         (capture-logging?
+          (and capture-state?
+               (ast-any? (lambda (n)
+                           (and (eq? (car n) '$atomic)
+                                (atomic-log-required? (cadr n))))
+                         ast)))
          (reentrant-groups
           (let ((flags (reentrant-group-flags ast ngroups)))
             (when (ast-any? (lambda (n) (eq? (car n) '$recurse)) ast)
@@ -519,9 +593,9 @@
                 (s0 (+ idx idx))
                 (s1 (+ idx idx 1)))
            `(lambda (pos groups fk)
-              (if (vector-ref groups ,idx)
-                  (let* ((gstart (vector-ref slots ,s0))
-                         (glen (- (vector-ref slots ,s1) gstart)))
+              (if (>= (vector-ref groups ,s0) 0)
+                  (let* ((gstart (vector-ref groups ,s0))
+                         (glen (- (vector-ref groups ,s1) gstart)))
                     (if (and (<= (+ pos glen) len)
                              (let loop ((i 0))
                                (or (= i glen)
@@ -610,91 +684,57 @@
                               (,k ,pos-name groups ,fail-name)))))))))
         (else (assertion-violation 'emit-node "unknown AST node" node))))
 
-    (define (collect-captures node)
-      (cond ((not (pair? node)) '())
-            ((eq? (car node) '$group)
-             (cons (caddr node)
-                   (let loop ((children (cdr node)) (out '()))
-                     (cond ((pair? children)
-                            (loop (cdr children)
-                                  (append (collect-captures (car children)) out)))
-                           (else out)))))
-            (else
-             (let loop ((children (cdr node)) (out '()))
-               (cond ((pair? children)
-                      (loop (cdr children)
-                            (append (collect-captures (car children)) out)))
-                     (else out))))))
-
-    (define (atomic-captures node)
-      (if (ast-any? (lambda (n) (eq? (car n) '$recurse)) node)
-          (let loop ((i 1) (out '()))
-            (cond ((= i ngroups) (reverse out))
-                  ((vector-ref capture-mask i)
-                   (loop (+ i 1) (cons i out)))
-                  (else (loop (+ i 1) out))))
-          (let loop ((candidates (collect-captures node)) (out '()))
-            (if (null? candidates)
-                (reverse out)
-                (let ((index (car candidates)))
-                  (if (and (vector-ref capture-mask index)
-                           (not (memv index out)))
-                      (loop (cdr candidates) (cons index out))
-                      (loop (cdr candidates) out)))))))
-
     (define (emit-atomic node k)
-      (let* ((fail-name (new-look-fail!))
-             (indices (atomic-captures node))
-             (old-state (new-gpos!))
-             (restore
-              (lambda (groups-name)
-                `(begin
-                   ,@(map (lambda (index slot)
-                            `(begin
-                              (vector-set! ,groups-name ,index
-                                           (vector-ref ,old-state ,slot))
-                              (vector-set! slots ,(* index 2)
-                                           (vector-ref ,old-state ,(+ slot 1)))
-                              (vector-set! slots ,(+ (* index 2) 1)
-                                           (vector-ref ,old-state ,(+ slot 2)))))
-                          indices
-                          (let loop ((i 0) (out '()))
-                            (if (= i (length indices))
-                                (reverse out)
-                                (loop (+ i 1) (cons (* i 3) out))))))))
-             (success
-              (if (null? indices)
-                  `(lambda (pos2 groups2 fk2)
-                     (,k pos2 groups2 ,fail-name))
-                  `(lambda (pos2 groups2 fk2)
-                     (,k pos2 groups2
-                         (lambda ()
-                           ,(restore 'groups2)
-                           (,fail-name))))))
-             (m (emit-node node success)))
-        (if (null? indices)
-            `(lambda (pos groups ,fail-name)
-               (,m pos groups ,fail-name))
-            `(lambda (pos groups ,fail-name)
-               (let ((,old-state (make-vector ,(* 3 (length indices)) #f)))
-                 (begin
-                   ,@(map (lambda (index slot)
-                            `(begin
-                              (vector-set! ,old-state ,slot
-                                           (vector-ref groups ,index))
-                              (vector-set! ,old-state ,(+ slot 1)
-                                           (vector-ref slots ,(* index 2)))
-                              (vector-set! ,old-state ,(+ slot 2)
-                                           (vector-ref slots ,(+ (* index 2) 1)))))
-                          indices
-                          (let loop ((i 0) (out '()))
-                            (if (= i (length indices))
-                                (reverse out)
-                                (loop (+ i 1) (cons (* i 3) out)))))
+      (let ((fail-name (new-look-fail!))
+            (indices (capture-indices node)))
+        (cond
+          ((and capture-state? (atomic-log-required? node))
+           (let ((old-head (new-gpos!))
+                 (old-depth (new-gpos!)))
+             (let* ((success
+                     `(lambda (pos2 groups2 fk2)
+                        (set! atomic-depth ,old-depth)
+                        (,k pos2 groups2
+                            (lambda ()
+                              (%restore-capture-log ,old-head)
+                              (set! atomic-depth ,old-depth)
+                              (,fail-name)))))
+                    (m (emit-node node success)))
+               `(lambda (pos groups ,fail-name)
+                  (let ((,old-head log-head)
+                        (,old-depth atomic-depth))
+                    (set! atomic-depth (+ ,old-depth 1))
+                    (,m pos groups
+                        (lambda ()
+                          (%restore-capture-log ,old-head)
+                          (set! atomic-depth ,old-depth)
+                          (,fail-name))))))))
+          ((or (null? indices) (not capture-state?))
+           `(lambda (pos groups ,fail-name)
+              (,(emit-node node
+                           `(lambda (pos2 groups2 fk2)
+                              (,k pos2 groups2 ,fail-name)))
+               pos groups ,fail-name)))
+          (else
+           (let* ((saved (atomic-saved-bindings indices new-gpos!))
+                  (restore
+                   `(begin
+                      ,@(atomic-restore-forms saved)))
+                  (success
+                   `(lambda (pos2 groups2 fk2)
+                      (,k pos2 groups2
+                          (lambda ()
+                            ,restore
+                            (,fail-name)))))
+                  (init (atomic-init-forms saved))
+                  (m (emit-node node success)))
+             `(lambda (pos groups ,fail-name)
+                ((lambda (,@(car init))
                    (,m pos groups
                        (lambda ()
-                         ,(restore 'groups)
-                         (,fail-name)))))))))
+                         ,restore
+                         (,fail-name))))
+                 ,@(cdr init))))))))
 
     (define (find-group node index)
       (cond ((not (pair? node)) #f)
@@ -746,30 +786,39 @@
                 ((not recursion-tracking)
                  `(,name pos groups fk ,k))
                 ((eq? recursion-tracking 'depth)
-                 `(let ((old active-calls))
-                    (set! active-calls (+ old 1))
+                 `(let ((old active-depth))
+                    (set! active-depth (+ old 1))
                     (,name pos groups
                            (lambda ()
-                             (set! active-calls old)
+                             (set! active-depth old)
                              (fk))
                            (lambda (pos2 groups2 fk2)
-                             (set! active-calls old)
+                             (set! active-depth old)
                              (,k pos2 groups2
                                  (lambda ()
-                                   (set! active-calls (+ old 1))
+                                   (set! active-depth (+ old 1))
                                    (fk2)))))))
                 (else
-                 `(let ((old active-calls))
-                    (set! active-calls (cons ,key old))
+                 `(let ((old active-depth))
+                    (when (= old (vector-length active-calls))
+                      (let ((new (make-vector (* 2 old) 0)))
+                        (let loop ((i 0))
+                          (when (< i old)
+                            (vector-set! new i (vector-ref active-calls i))
+                            (loop (+ i 1))))
+                        (set! active-calls new)))
+                    (vector-set! active-calls old ,key)
+                    (set! active-depth (+ old 1))
                     (,name pos groups
                            (lambda ()
-                             (set! active-calls old)
+                             (set! active-depth old)
                              (fk))
                            (lambda (pos2 groups2 fk2)
-                             (set! active-calls old)
+                             (set! active-depth old)
                              (,k pos2 groups2
                                  (lambda ()
-                                   (set! active-calls (cons ,key old))
+                                   (vector-set! active-calls old ,key)
+                                   (set! active-depth (+ old 1))
                                    (fk2))))))))))))
 
     (define (emit-condition node k)
@@ -779,18 +828,17 @@
         (case (car test)
           ((group)
            `(lambda (pos groups fk)
-              (if (vector-ref groups ,(cadr test))
+              (if (>= (vector-ref groups ,(* 2 (cadr test))) 0)
                   (,yes pos groups fk)
                   (,no pos groups fk))))
           ((recurse)
            `(lambda (pos groups fk)
               (if ,(if (zero? (cadr test))
-                       (cond ((eq? recursion-tracking 'depth)
-                              '(positive? active-calls))
-                             ((eq? recursion-tracking 'groups)
-                              '(pair? active-calls))
-                             (else #f))
-                       `(memv ,(cadr test) active-calls))
+                       (if recursion-tracking '(positive? active-depth) #f)
+                       `(let loop ((i 0))
+                          (and (< i active-depth)
+                               (or (= ,(cadr test) (vector-ref active-calls i))
+                                   (loop (+ i 1))))))
                   (,yes pos groups fk)
                   (,no pos groups fk))))
           ((assert)
@@ -826,7 +874,7 @@
       (let ((sub (cadr node))
             (next-k (if follow (emit-node follow k) k)))
         ;; C1-full: frame-slot capture -- write two fixnums into the
-        ;; shared `slots` vector and mark participation in `groups`.
+        ;; flat groups vector, with -1 for an unmatched group.
         ;; Only groups under repetition/lookaround can have live old
         ;; state when entered; other groups just clear participation
         ;; on backtracking.  `gp` is fresh to avoid nested shadowing.
@@ -841,25 +889,23 @@
                    (finish
                     (if (vector-ref reentrant-groups idx)
                         `(lambda (pos2 groups2 fk2)
-                           (let ((old-s (vector-ref slots ,s0))
-                                 (old-e (vector-ref slots ,s1))
-                                 (old-g (vector-ref groups2 ,idx)))
-                             (vector-set! slots ,s0 ,gp)
-                             (vector-set! slots ,s1 pos2)
-                             (vector-set! groups2 ,idx #t)
+                           (let ((old-s (vector-ref groups2 ,s0))
+                                 (old-e (vector-ref groups2 ,s1)))
+                             (when (> atomic-depth 0) (log-capture! ,s0))
+                             (vector-set! groups2 ,s0 ,gp)
+                             (vector-set! groups2 ,s1 pos2)
                              (,next-k pos2 groups2
                                  (lambda ()
-                                   (vector-set! slots ,s0 old-s)
-                                   (vector-set! slots ,s1 old-e)
-                                   (vector-set! groups2 ,idx old-g)
+                                   (vector-set! groups2 ,s0 old-s)
+                                   (vector-set! groups2 ,s1 old-e)
                                    (fk2)))))
                         `(lambda (pos2 groups2 fk2)
-                           (vector-set! slots ,s0 ,gp)
-                           (vector-set! slots ,s1 pos2)
-                           (vector-set! groups2 ,idx #t)
+                           (when (> atomic-depth 0) (log-capture! ,s0))
+                           (vector-set! groups2 ,s0 ,gp)
+                           (vector-set! groups2 ,s1 pos2)
                            (,next-k pos2 groups2
                                (lambda ()
-                                 (vector-set! groups2 ,idx #f)
+                                 (vector-set! groups2 ,s0 -1)
                                  (fk2))))))
                    (m (if follow
                           (emit-possessive-rep-scan sub finish)
@@ -1206,17 +1252,18 @@
     ;; -- assemble the searcher ----------------------------------------
     (let* ((m (emit-node ast accept))
            (ngc (* 2 ngroups))
+           (fs (first-set ast))
            (try (cond
                   (full-result?
                    `(lambda (pos)
-                      (vector-fill! gs #f)
-                      (vector-set! slots 0 pos)
+                      (vector-fill! gs -1)
+                      (vector-set! gs 0 pos)
                       (let ((end (,m pos gs (lambda () #f))))
                         (and end
-                             (cons end (%finalize gs slots end))))))
+                             (cons end (%finalize gs end))))))
                   (capture-state?
                    `(lambda (pos)
-                      (vector-fill! gs #f)
+                      (vector-fill! gs -1)
                       (let ((end (,m pos gs (lambda () #f))))
                         ,(emit-try-result 'end))))
                   (else
@@ -1231,9 +1278,9 @@
                         ,(cond
                            (full-result?
                             `(let ((end (+ pos ,n)))
-                               (vector-fill! gs #f)
-                               (vector-set! slots 0 pos)
-                               (cons end (%finalize gs slots end))))
+                               (vector-fill! gs -1)
+                               (vector-set! gs 0 pos)
+                               (cons end (%finalize gs end))))
                            ((eq? result-mode 'span)
                             `(begin
                                (vector-set! start-box 0 pos)
@@ -1313,10 +1360,8 @@
               ((and ci-prefix (pair? ci-prefix))
                (emit-ci-prefix-search ci-prefix search-try))
               ;; C1: skip positions whose first char cannot begin a match
-              ((and (first-set ast)
-                    (pair? (first-set ast))
-                    (not (nullable? ast)))
-               (let ((p (class-pred (first-set ast))))
+              ((and fs (pair? fs) (not (nullable? ast)))
+               (let ((p (class-pred fs)))
                  (if adaptive-required
                      (emit-adaptive-first-set-search
                       p adaptive-required search-try)
@@ -1347,30 +1392,73 @@
            (body
             `(letrec (,@pred-defs
                       ,@recursion-defs
+                      ,@(if #t
+                            `((log-capture!
+                               (lambda (s0)
+                                 (when (>= (+ log-head 3) (vector-length capture-log))
+                                   (let ((new (make-vector (* 2 (vector-length capture-log)) -1)))
+                                     (let loop ((i 0))
+                                       (when (< i (vector-length capture-log))
+                                         (vector-set! new i (vector-ref capture-log i))
+                                         (loop (+ i 1))))
+                                     (set! capture-log new)))
+                                 (vector-set! capture-log log-head s0)
+                                 (vector-set! capture-log (+ log-head 1)
+                                              (vector-ref gs s0))
+                                 (vector-set! capture-log (+ log-head 2)
+                                              (vector-ref gs (+ s0 1)))
+                                 (set! log-head (+ log-head 3))))
+                              (%restore-capture-log
+                               (lambda (old-head)
+                                 (let loop ()
+                                   (when (> log-head old-head)
+                                     (let ((i (- log-head 3)))
+                                       (vector-set! gs (vector-ref capture-log i)
+                                                    (vector-ref capture-log (+ i 1)))
+                                       (vector-set! gs (+ (vector-ref capture-log i) 1)
+                                                    (vector-ref capture-log (+ i 2)))
+                                       (set! log-head i)
+                                       (loop)))))))
+                            '())
                       (try ,try)
                       ,@(if full-result?
                             `((%finalize
-                               (lambda (gs slots end)
-                                 (vector-set! gs 0
-                                              (cons (vector-ref slots 0) end))
-                                 (let loop ((i 1))
-                                   (when (< i ,ngroups)
-                                     (when (vector-ref gs i)
-                                       (vector-set! gs i
-                                                    (cons (vector-ref slots (* i 2))
-                                                          (vector-ref slots (+ (* i 2) 1)))))
-                                     (loop (+ i 1))))
-                                 gs)))
+                               (lambda (gs end)
+                                 (vector-set! gs 1 end)
+                                 ,(if external-state?
+                                      (if (<= ngroups 4)
+                                          `(vector
+                                            ,@(let loop ((i 0) (out '()))
+                                                (if (= i (* 2 ngroups))
+                                                    (reverse out)
+                                                    (loop (+ i 1)
+                                                          (cons `(vector-ref gs ,i) out)))))
+                                          `(let ((result (make-vector ,(* 2 ngroups) -1)))
+                                             (let loop ((i 0))
+                                               (when (< i ,(* 2 ngroups))
+                                                 (vector-set! result i (vector-ref gs i))
+                                                 (loop (+ i 1))))
+                                             result))
+                                      'gs))))
                             '()))
                ,search)))
-      `(lambda (text start0 ,@(if (eq? result-mode 'span) '(start-box) '()))
+      (let ((matcher
+             `(lambda (text start0 ,@(if (eq? result-mode 'span) '(start-box) '()))
          (let ((len (string-length text))
                (steps 0)
-               (active-calls ,(if (eq? recursion-tracking 'depth) 0 ''()))
+               (capture-log ,(and (not external-state?) capture-logging?
+                                  `(make-vector 16 -1)))
+               (log-head 0)
+               (atomic-depth 0)
+               (active-calls ,(and (not external-state?)
+                                   (eq? recursion-tracking 'groups)
+                                   `(make-vector 8 0)))
+               (active-depth 0)
                (commit-marker (and ,control? (list #f)))
                (skip-marker (and ,control? (list #f)))
-               (gs ,(if capture-state? `(make-vector ,ngroups #f) #f))
-               (slots ,(if capture-state? `(make-vector ,ngc #f) #f)))
+               (gs ,(if external-state?
+                        'gs
+                        (if capture-state? `(make-vector ,ngc -1) #f))))
            ,(if control?
                 `(let retry ()
                    (guard (e
@@ -1383,6 +1471,14 @@
                            (else (raise e)))
                      ,body))
                 body)))))
+       (if external-state?
+           `(lambda (gs)
+              (let ((capture-log ,(if capture-logging? `(make-vector 16 -1) #f))
+                    (active-calls ,(if (eq? recursion-tracking 'groups)
+                                       `(make-vector 8 0)
+                                       #f)))
+                ,matcher))
+           matcher))))
 
 )
 ;; ------------------------------------------------------------------
@@ -1425,9 +1521,10 @@
                       (vector-set! (car maybe-mask) idx #t))
                     (flush-lit!)
                     (set! parts
-                          (cons `(let ((g (vector-ref groups ,idx)))
-                                   (if g
-                                       (substring text (car g) (cdr g))
+                          (cons `(let ((start (vector-ref groups ,(* idx 2))))
+                                   (if (>= start 0)
+                                       (substring text start
+                                                  (vector-ref groups ,(+ (* idx 2) 1)))
                                        (assertion-violation
                                         'rx-replace "group did not participate" ,idx)))
                                 parts))
@@ -1438,9 +1535,10 @@
                 (vector-set! (car maybe-mask) idx #t))
               (flush-lit!)
               (set! parts
-                    (cons `(let ((g (vector-ref groups ,idx)))
-                             (if g
-                                 (substring text (car g) (cdr g))
+                    (cons `(let ((start (vector-ref groups ,(* idx 2))))
+                             (if (>= start 0)
+                                 (substring text start
+                                            (vector-ref groups ,(+ (* idx 2) 1)))
                                  (assertion-violation
                                   'rx-replace "group did not participate" ,idx)))
                           parts))
@@ -1450,7 +1548,7 @@
         (else
          (loop (+ i 1) (cons (string-ref tmpl i) lit)))))))
 
-(define (replacement-context ast ngroups names-alist template)
+(define (replacement-context ast ngroups names-alist template . external-state)
   (let* ((resolved (resolve-backrefs ast names-alist ngroups))
          (template-mask (make-vector ngroups #f))
          (subst (template->datum template names-alist template-mask))
@@ -1459,16 +1557,18 @@
          (capture-mask (merge-capture-masks!
                         (capture-usage-mask resolved ngroups)
                         template-mask))
+         (external-state? (and (pair? external-state) (car external-state)))
          (searcher (cgen-make-searcher
                     resolved ngroups names-alist #f
                     (if full? 'full 'span)
-                    capture-mask)))
-    (values searcher subst full?)))
+                    capture-mask external-state?))
+         (capture-state? (or full? (capture-mask-any? capture-mask))))
+    (values searcher subst full? capture-state?)))
 
 (define (replacement-bindings full? r subst)
   (if full?
       `((groups (cdr ,r))
-        (ms (car (vector-ref groups 0)))
+        (ms (vector-ref groups 0))
         (me (car ,r))
         (subst (begin ,subst)))
       `((ms (vector-ref start-box 0))
@@ -1482,7 +1582,7 @@
     (lambda (ast ngroups names-alist)
       (call-with-values
           (lambda () (replacement-context ast ngroups names-alist template))
-        (lambda (searcher subst full?)
+        (lambda (searcher subst full? capture-state?)
           `(lambda (text)
              (let ((mm ,searcher)
                    ,@(if full? '() '((start-box (make-vector 1 0)))))
@@ -1501,10 +1601,11 @@
       (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
       (call-with-values
-          (lambda () (replacement-context ast ngroups names-alist template))
-        (lambda (searcher subst full?)
+          (lambda () (replacement-context ast ngroups names-alist template #t))
+        (lambda (searcher subst full? capture-state?)
           `(lambda (text)
-             (let ((mm ,searcher)
+             (let ((mm (,searcher
+                        ,(if capture-state? `(make-vector ,(* 2 ngroups) -1) #f)))
                    (tlen (string-length text))
                    (out (open-output-string))
                    ,@(if full? '() '((start-box (make-vector 1 0)))))
@@ -1528,9 +1629,13 @@
   (call-with-values
       (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
-      (let ((searcher (cgen-make-searcher ast ngroups names-alist #f 'span)))
+      (let* ((resolved (resolve-backrefs ast names-alist ngroups))
+             (capture-state?
+              (capture-mask-any? (capture-usage-mask resolved ngroups)))
+             (searcher (cgen-make-searcher resolved ngroups names-alist #f 'span #f #t)))
         `(lambda (text)
-           (let ((mm ,searcher)
+           (let ((mm (,searcher
+                      ,(if capture-state? `(make-vector ,(* 2 ngroups) -1) #f)))
                  (tlen (string-length text))
                  (start-box (make-vector 1 0)))
              (let loop ((fstart 0) (from 0) (acc '()))
@@ -1781,17 +1886,33 @@
     (lambda (ast ngroups names-alist) (nullable? ast))))
 
 (define (gen-span-searcher pat-datum)
-  (gen-result-searcher pat-datum 'span))
+  (call-with-values
+      (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
+    (lambda (ast ngroups names-alist)
+      (let* ((resolved (resolve-backrefs ast names-alist ngroups))
+             (capture-state?
+              (capture-mask-any? (capture-usage-mask resolved ngroups))))
+        (values (cgen-make-searcher resolved ngroups names-alist #f 'span #f #t)
+                ngroups
+                capture-state?)))))
 
 (define (gen-fold-searcher pat-datum kons-datum)
   (call-with-values
       (lambda () (parse-literal-pattern (normalize-pattern-datum pat-datum)))
     (lambda (ast ngroups names-alist)
-      (let ((span? (fold-match-unused? kons-datum)))
+      (let* ((span? (fold-match-unused? kons-datum))
+             (capture-state?
+              (if span?
+                  (capture-mask-any?
+                   (capture-usage-mask
+                    (resolve-backrefs ast names-alist ngroups) ngroups))
+                  #t)))
         (values (cgen-make-searcher ast ngroups names-alist #f
-                                    (if span? 'span 'full))
+                                    (if span? 'span 'full) #f #t)
                 (names->datum names-alist)
-                span?)))))
+                span?
+                ngroups
+                capture-state?)))))
 
 (define (gen-anchored-searcher pat-datum)
   (call-with-values
@@ -1834,7 +1955,7 @@
                         (list 'let (list (list 'groups '(cdr r)))
                               (list 'make-match-obj
                                     text-datum
-                                    '(car (vector-ref groups 0))
+                                    '(vector-ref groups 0)
                                     '(car r)
                                     'groups
                                     (list 'quote names-alist))))))))))
@@ -1846,13 +1967,14 @@
     (lambda (ast ngroups names-alist)
       (if (has-named-groups? names-alist)
           #f
-          `(let ((mm ,(cgen-make-searcher ast ngroups names-alist)))
+          `(let ((mm (,(cgen-make-searcher ast ngroups names-alist #f 'full #f #t)
+                      (make-vector ,(* 2 ngroups) -1))))
          (let loop ((from 0) (acc ,knil-datum))
            (let ((r (mm ,text-datum from)))
              (if (not r)
                  acc
                  (let* ((groups (cdr r))
-                        (start (car (vector-ref groups 0)))
+                        (start (vector-ref groups 0))
                         (end (car r)))
                    (loop (if (= start end) (+ end 1) end)
                          (,kons-datum (make-match-obj ,text-datum start end
