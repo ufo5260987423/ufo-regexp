@@ -14,6 +14,17 @@ PCRE2_MULTILINE = 0x00000400
 PCRE2_MATCH_UNSET_BACKREF = 0x00000200
 PCRE2_ERROR_NOMATCH = -1
 
+ATOMIC_CASES = [
+    ("^(?>a|ab)c$", "abc"),
+    ("^(?:a|ab)c$", "abc"),
+    ("^a++a$", "aaa"),
+    ("^a+a$", "aaa"),
+    ("^a{1,2}+a$", "aa"),
+    ("^a{1,2}a$", "aa"),
+    ("^(?:(?>a(b))c|ab)$", "ab"),
+    ("^(?>a(b))\\1$", "abb"),
+]
+
 
 def load_pcre2():
     candidates = [
@@ -201,7 +212,7 @@ def minimize_failure(pattern, text, pcre2):
 
 
 def main():
-    cases = generate_cases()
+    cases = generate_cases() + ATOMIC_CASES
     pcre2 = Pcre2()
     scheme = macro_results(cases)
     failures = []

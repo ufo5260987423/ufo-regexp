@@ -1,4 +1,4 @@
-/* PCRE2 benchmark driver (pcre2_match, the backtracking engine).
+/* PCRE2 benchmark driver (pcre2_match, or pcre2_jit_match with -DPCRE2_JIT).
  * Same cases as bench.c / bench.py / Bench.java / bench.sps.
  * Prints: name <tab> seconds
  *
@@ -7,6 +7,7 @@
  *       -o bench-pcre2 bench-pcre2.c \
  *       -L/nix/store/6vqahj875znq0wlsy1bg926yki3d5m4r-pcre2-10.48/lib -lpcre2-8 \
  *       -Wl,-rpath,/nix/store/6vqahj875znq0wlsy1bg926yki3d5m4r-pcre2-10.48/lib
+ * JIT build: use the same flags plus -DPCRE2_JIT and output bench-pcre2-jit.
  */
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <stdio.h>
@@ -14,6 +15,12 @@
 #include <string.h>
 #include <time.h>
 #include <pcre2.h>
+
+#ifdef PCRE2_JIT
+#define BENCH_PREFIX "jit-"
+#else
+#define BENCH_PREFIX ""
+#endif
 
 static double now(void) {
     struct timespec ts;
@@ -32,7 +39,7 @@ static void bench(const char *name, thunk_t t, int rounds) {
         double d = now() - t0;
         if (d < best) best = d;
     }
-    printf("%s\t%.6f\n", name, best);
+    printf(BENCH_PREFIX "%s\t%.6f\n", name, best);
 }
 
 static pcre2_code *compile(const char *pat) {
@@ -43,10 +50,26 @@ static pcre2_code *compile(const char *pat) {
         fprintf(stderr, "compile failed: %s at %zu\n", pat, (size_t)erroff);
         exit(1);
     }
+#ifdef PCRE2_JIT
+    int jit_rc = pcre2_jit_compile(re, PCRE2_JIT_COMPLETE);
+    if (jit_rc != 0) {
+        fprintf(stderr, "JIT compile failed (%d): %s\n", jit_rc, pat);
+        exit(1);
+    }
+#endif
     return re;
 }
 
 static pcre2_match_data *md;
+
+static int run_match(const pcre2_code *re, PCRE2_SPTR subject, PCRE2_SIZE length,
+                     PCRE2_SIZE start, uint32_t options, pcre2_match_data *match_data) {
+#ifdef PCRE2_JIT
+    return pcre2_jit_match(re, subject, length, start, options, match_data, NULL);
+#else
+    return pcre2_match(re, subject, length, start, options, match_data, NULL);
+#endif
+}
 
 /* count matches of re in text */
 static int find_all(pcre2_code *re, const char *text, size_t len) {
@@ -54,7 +77,7 @@ static int find_all(pcre2_code *re, const char *text, size_t len) {
     PCRE2_SIZE start = 0;
     int rc;
     while (start <= len &&
-           (rc = pcre2_match(re, (PCRE2_SPTR)text, len, start, 0, md, NULL)) >= 0) {
+           (rc = run_match(re, (PCRE2_SPTR)text, len, start, 0, md)) >= 0) {
         PCRE2_SIZE *ov = pcre2_get_ovector_pointer(md);
         count++;
         PCRE2_SIZE next = ov[1];
@@ -71,7 +94,7 @@ static int find_all_group(pcre2_code *re, const char *text, size_t len) {
     PCRE2_SIZE start = 0;
     int rc;
     while (start <= len &&
-           (rc = pcre2_match(re, (PCRE2_SPTR)text, len, start, 0, md, NULL)) >= 0) {
+           (rc = run_match(re, (PCRE2_SPTR)text, len, start, 0, md)) >= 0) {
         PCRE2_SIZE *ov = pcre2_get_ovector_pointer(md);
         group_span_sink += ov[3] - ov[2];
         count++;
@@ -102,27 +125,34 @@ static void t_group(void) { expect_count("group-extract", find_all_group(re_grou
 static void t_group_miss(void) { expect_count("group-miss", find_all(re_group, texts[3], strlen(texts[3])), 0); }
 static void t_nested500(void) {
     pcre2_match_data *m = pcre2_match_data_create_from_pattern(re_nested, NULL);
-    pcre2_match(re_nested, (PCRE2_SPTR)texts[5], strlen(texts[5]), 0, 0, m, NULL);
+    run_match(re_nested, (PCRE2_SPTR)texts[5], strlen(texts[5]), 0, 0, m);
     pcre2_match_data_free(m);
 }
 static void t_nested1000(void) {
     pcre2_match_data *m = pcre2_match_data_create_from_pattern(re_nested, NULL);
-    pcre2_match(re_nested, (PCRE2_SPTR)texts[6], strlen(texts[6]), 0, 0, m, NULL);
+    run_match(re_nested, (PCRE2_SPTR)texts[6], strlen(texts[6]), 0, 0, m);
     pcre2_match_data_free(m);
 }
 static void t_look(void) { expect_count("look-ahead", find_all(re_look, texts[4], strlen(texts[4])), 3000); }
 static void t_backref(void) { expect_count("backref", find_all(re_backref, texts[8], strlen(texts[8])), 2000); }
 static void t_backref_a(void) {
-    pcre2_match(re_backref_a, (PCRE2_SPTR)"repeat repeat", 13, 0, 0, md, NULL);
+    run_match(re_backref_a, (PCRE2_SPTR)"repeat repeat", 13, 0, 0, md);
 }
 static void t_cat(void) {
     pcre2_match_data *m = pcre2_match_data_create_from_pattern(re_cat, NULL);
-    pcre2_match(re_cat, (PCRE2_SPTR)texts[7], strlen(texts[7]), 0,
-                PCRE2_ANCHORED, m, NULL);
+    run_match(re_cat, (PCRE2_SPTR)texts[7], strlen(texts[7]), 0,
+              PCRE2_ANCHORED, m);
     pcre2_match_data_free(m);
 }
 
 int main(void) {
+#ifdef PCRE2_JIT
+    uint32_t jit_available = 0;
+    if (pcre2_config(PCRE2_CONFIG_JIT, &jit_available) != 0 || !jit_available) {
+        fprintf(stderr, "PCRE2 JIT is not available\n");
+        return 1;
+    }
+#endif
     const char *words[] = {"the","quick","brown","fox","jumps","over","lazy",
                            "dog","alpha","beta","gamma","delta","epsilon","zeta"};
     size_t cap = 1 << 20;

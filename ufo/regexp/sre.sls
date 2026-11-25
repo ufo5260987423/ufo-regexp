@@ -27,6 +27,7 @@
 ;;;   (char c) (char-range a b) (char-set "abc")
 ;;;   (group name sre...)                named capturing group
 ;;;   (look sre...) (neg-look sre...)    lookahead / negative lookahead
+;;;   (atomic sre...)                    atomic group (no internal backtracking)
 ;;;   (backref name-or-index)
 
 (define (sre->ast sre)
@@ -145,6 +146,8 @@
            ($look (compile (cons 'seq args)) #t))
           ((neg-look)
            ($look (compile (cons 'seq args)) #f))
+          ((atomic)
+           ($atomic (compile (cons 'seq args))))
           ((backref)
            (unless (= 1 (length args))
              (fail "bad (backref x) form" form))

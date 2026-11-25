@@ -56,7 +56,11 @@
   (test-equal "alternation capture"
     "b" (match-sub "(a|b)c" "bc" 1))
   (test-assert "empty branch" (regexp-match? "a|" ""))
-  (test-assert "empty branch 2" (regexp-match? "a|" "a")))
+  (test-assert "empty branch 2" (regexp-match? "a|" "a"))
+  (test-equal "literal alternation with shared prefixes" "alpine"
+    (match-sub "(?:alpha|alpine|beta|gamma)" "xxalpine"))
+  (test-assert "prefix alternation retains ordered backtracking"
+    (regexp-match? "^(?:foo|foobar)c$" "foobarc")))
 
 (test-group "anchors"
   (test-assert "^ matches start" (regexp-match? "^abc" "abcdef"))
@@ -250,6 +254,18 @@
     (regexp-match? "(?=(a+))a*b\\1" "aabaa"))
   (test-assert "nested lookahead"
     (regexp-match? "a(?=b(?=c))" "abc")))
+
+(test-group "atomic and possessive"
+  (test-assert "atomic group cuts alternation backtracking"
+    (not (regexp-match? "^(?>a|ab)c$" "abc")))
+  (test-assert "non-atomic group retains alternation backtracking"
+    (regexp-match? "^(?:a|ab)c$" "abc"))
+  (test-assert "possessive quantifier cuts repetition backtracking"
+    (not (regexp-match? "^a++a$" "aaa")))
+  (test-assert "atomic failure restores captures"
+    (not (match-sub "^(?:(?>a(b))c|ab)$" "ab" 1)))
+  (test-equal "atomic success preserves captures for backreferences"
+    "b" (match-sub "^(?>a(b))\\1$" "abb" 1)))
 
 ;;; ------------------------------------------------------------------
 ;;; Whole-text API

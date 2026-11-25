@@ -37,6 +37,7 @@
                 (append (reverse (string->list (list-ref words (mod i 14))))
                         (cons #\space acc)))))))
 
+(define alternation-text (repeated-text 1000 "alpha beta gamma alpine "))
 (define email-text (repeated-text 3000 "user@example.com "))
 (define reversed-email (list->string (reverse (string->list email-text))))
 (define ref-text (repeated-text 2000 "word word "))
@@ -53,6 +54,9 @@
        (lambda () (rx-fold "\\d+" (lambda (m n) (+ n 1)) 0 digits-text)) 8000)
 (bench "macro [a-z]+ fold"
        (lambda () (rx-fold "[a-z]+" (lambda (m n) (+ n 1)) 0 words-text)) 20000)
+(bench "macro literal alt"
+       (lambda () (rx-fold "(?:alpha|alpine|beta|gamma)"
+                           (lambda (m n) (+ n 1)) 0 alternation-text)) 4000)
 (bench "macro email scan "
        (lambda () (rx-fold "[a-z]+@[a-z]+\\.com"
                            (lambda (m n) (+ n 1)) 0 email-text)) 3000)

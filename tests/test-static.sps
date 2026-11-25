@@ -235,6 +235,25 @@
   (let ((m (rx-match "^(?:([a-z]+)@x|([a-z]+)@y)$" "abc@y")))
     (list (regexp-match-submatch m 1) (regexp-match-submatch m 2))))
 
+(test-assert "bounded possessive quantifier cuts repetition backtracking"
+  (not (rx-match? "^a{1,2}+a$" "aa")))
+(test-assert "bounded greedy quantifier retains repetition backtracking"
+  (rx-match? "^a{1,2}a$" "aa"))
+(test-assert "SRE atomic form" (rx-match? '(atomic "a") "a"))
+(test-assert "rx atomic failure restores captures"
+  (not (let ((m (rx-match "^(?:(?>a(b))c|ab)$" "ab")))
+         (regexp-match-submatch m 1))))
+
+(test-equal "literal alternation shared-prefix match span" '(2 8)
+  (let ((m (rx-match "(?:alpha|alpine|beta|gamma)" "xxalpine")))
+    (list (regexp-match-start m) (regexp-match-end m))))
+(test-assert "prefix alternation falls back in original order"
+  (rx-match? "^(?:foo|foobar)c$" "foobarc"))
+(test-assert "longest prefix alternative retains original order"
+  (rx-match? "^(?:foobar|foo)c$" "foobarc"))
+(test-equal "literal alternation shared-prefix count" 4
+  (rx-count "(?:alpha|alpine|beta|gamma)" "alpha beta gamma alpine "))
+
 ;; replace / replace-all / split equivalence between public macro APIs
 (define-syntax check-replace
   (lambda (stx)

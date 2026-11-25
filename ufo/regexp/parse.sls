@@ -68,24 +68,26 @@
         (cond
           ((not c) (values atom i))
           ((char=? c #\*)
-           (wrap-lazy ($rep atom 0 #f #t) (+ i 1)))
+           (wrap-quantifier ($rep atom 0 #f #t) (+ i 1)))
           ((char=? c #\+)
-           (wrap-lazy ($rep atom 1 #f #t) (+ i 1)))
+           (wrap-quantifier ($rep atom 1 #f #t) (+ i 1)))
           ((char=? c #\?)
-           (wrap-lazy ($rep atom 0 1 #t) (+ i 1)))
+           (wrap-quantifier ($rep atom 0 1 #t) (+ i 1)))
           ((char=? c #\{)
            (let-values (((res i2) (parse-braces atom i)))
              (if res
-                 (wrap-lazy res i2)
+                 (wrap-quantifier res i2)
                  ;; not a valid {m,n}: `{` is a literal character
                  (values atom i))))
           (else (values atom i)))))
 
-    ;; after a quantifier, a `?` makes it lazy
-    (define (wrap-lazy rep i)
-      (if (and (next i) (char=? #\? (next i)))
-          (values ($rep (cadr rep) (caddr rep) (cadddr rep) #f) (+ i 1))
-          (values rep i)))
+    ;; after a quantifier, `?` makes it lazy and `+` makes it possessive
+    (define (wrap-quantifier rep i)
+      (cond ((and (next i) (char=? #\? (next i)))
+             (values ($rep (cadr rep) (caddr rep) (cadddr rep) #f) (+ i 1)))
+            ((and (next i) (char=? #\+ (next i)))
+             (values ($atomic rep) (+ i 1)))
+            (else (values rep i))))
 
     ;; parse {m} {m,} {m,n} starting at i (which points at `{`);
     ;; returns (values rep-or-#f index-after)
@@ -136,6 +138,10 @@
               (let-values (((alt i2) (parse-alt (+ i 2))))
                 (expect-rparen i2)
                 (values alt (+ i2 1))))
+             ((char=? c #\>)
+              (let-values (((alt i2) (parse-alt (+ i 2))))
+                (expect-rparen i2)
+                (values ($atomic alt) (+ i2 1))))
              ((char=? c #\=)
               (let-values (((alt i2) (parse-alt (+ i 2))))
                 (expect-rparen i2)
@@ -306,6 +312,7 @@
           (($rep) (loop (cadr node)))
           (($group) (loop (cadr node)))
           (($look) (loop (cadr node)))
+          (($atomic) (loop (cadr node)))
           (else #t))))
 
     ;; -- top level -------------------------------------------------------

@@ -11,9 +11,9 @@
     regexp-error? regexp-parse-error? regexp-backtrack-limit?
     raise-regexp-parse-error
     ;; AST nodes
-    $epsilon $char $any $class $anchor $seq $alt $rep $group $backref $look
+    $epsilon $char $any $class $anchor $seq $alt $rep $group $backref $look $atomic
     make-$char make-$any make-$class make-$anchor make-$seq make-$alt
-    make-$rep make-$group make-$backref make-$look
+    make-$rep make-$group make-$backref make-$look make-$atomic
     ;; charsets: a charset is a sorted list of disjoint (lo . hi) char ranges
     charset charset? charset-of-char charset-range charset-union*
     charset-complement charset-contains? charset-normalize charset->predicate
@@ -59,6 +59,7 @@
 (define ($group node index) (list '$group node index))
 (define ($backref key) (list '$backref key))
 (define ($look node positive) (list '$look node positive))
+(define ($atomic node) (list '$atomic node))
 
 (define make-$char $char)
 (define make-$any $any)
@@ -70,6 +71,7 @@
 (define make-$group $group)
 (define make-$backref $backref)
 (define make-$look $look)
+(define make-$atomic $atomic)
 
 ;;; ------------------------------------------------------------------
 ;;; Charsets

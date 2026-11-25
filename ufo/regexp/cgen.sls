@@ -101,6 +101,8 @@
          (for-each (lambda (child) (walk child reentrant?)) (cdr node)))
         (($rep $look)
          (walk (cadr node) #t))
+        (($atomic)
+         (walk (cadr node) reentrant?))
         (($group)
          (when reentrant?
            (vector-set! flags (caddr node) #t))
@@ -129,7 +131,7 @@
     (($seq) (for-all nullable? (cdr node)))
     (($alt) (exists nullable? (cdr node)))
     (($rep) (= (caddr node) 0))
-    (($group) (nullable? (cadr node)))
+    (($group $atomic) (nullable? (cadr node)))
     (else #f)))
 
 (define (first-set node)
@@ -139,7 +141,7 @@
     (($char) (charset-of-char (cadr node)))
     (($class) (cadr node))
     (($any) cs:dot)
-    (($group) (first-set (cadr node)))
+    (($group $atomic) (first-set (cadr node)))
     (($rep) (first-set (cadr node)))
     (($seq)
      (let loop ((nodes (cdr node)) (acc '()))
@@ -165,7 +167,7 @@
       (case (car node)
         (($backref) (vector-set! mask (cadr node) #t))
         (($seq $alt) (for-each walk (cdr node)))
-        (($rep $group $look) (walk (cadr node)))
+        (($rep $group $look $atomic) (walk (cadr node)))
         (else #f)))
     mask))
 
@@ -380,6 +382,8 @@
 (define (fixed-string node)
   (cond ((eq? (car node) '$char)
          (string (cadr node)))
+        ((eq? (car node) '$atomic)
+         (fixed-string (cadr node)))
         ((eq? (car node) '$lit)
          (cadr node))
         ((and (eq? (car node) '$seq)
@@ -448,6 +452,7 @@
          (emit-alt (cdr node) k))
         (($rep) (emit-rep node k))
         (($group) (emit-group node k #f))
+        (($atomic) (emit-atomic (cadr node) k))
         (($look)
          ;; The look's input position and failure continuation need
          ;; unique names: body matchers also bind `pos` and `fk`.
@@ -467,6 +472,51 @@
                            (,fail-name)
                            (,k ,pos-name groups ,fail-name))))))))
         (else (assertion-violation 'emit-node "unknown AST node" node))))
+
+    (define (emit-atomic node k)
+      (let* ((fail-name (new-look-fail!))
+             (old-groups (new-gpos!))
+             (old-slots (new-gpos!))
+             (restore
+              (lambda (groups-name)
+                `(begin
+                   (let loop ((i 0))
+                     (when (< i ,ngroups)
+                       (vector-set! ,groups-name i (vector-ref ,old-groups i))
+                       (loop (+ i 1))))
+                   (let loop ((i 0))
+                     (when (< i ,(* 2 ngroups))
+                       (vector-set! slots i (vector-ref ,old-slots i))
+                       (loop (+ i 1)))))))
+             (copy
+              (lambda (source destination count)
+                `(let loop ((i 0))
+                   (when (< i ,count)
+                     (vector-set! ,destination i (vector-ref ,source i))
+                     (loop (+ i 1))))))
+             (success
+              (if capture-state?
+                  `(lambda (pos2 groups2 fk2)
+                     (,k pos2 groups2
+                         (lambda ()
+                           ,(restore 'groups2)
+                           (,fail-name))))
+                  `(lambda (pos2 groups2 fk2)
+                     (,k pos2 groups2 ,fail-name))))
+             (m (emit-node node success)))
+        (if capture-state?
+            `(lambda (pos groups ,fail-name)
+               (let ((,old-groups (make-vector ,ngroups #f))
+                     (,old-slots (make-vector ,(* 2 ngroups) #f)))
+                 (begin
+                   ,(copy 'groups old-groups ngroups)
+                   ,(copy 'slots old-slots (* 2 ngroups))
+                   (,m pos groups
+                       (lambda ()
+                         ,(restore 'groups)
+                         (,fail-name))))))
+            `(lambda (pos groups ,fail-name)
+               (,m pos groups ,fail-name)))))
 
     (define (emit-group node k follow)
       (let ((sub (cadr node))

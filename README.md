@@ -13,7 +13,7 @@ fallback.
 * PCRE-like string syntax and SRE s-expression syntax (SRFI-115 style)
 * literals, `.`, alternation, and Unicode characters
 * character classes and `\d \D \w \W \s \S`, `\xHH`, `\uHHHH`
-* greedy, lazy, and bounded quantifiers
+* greedy, lazy, bounded, and possessive quantifiers, plus atomic groups
 * capturing, non-capturing, and named groups
 * backreferences and zero-width lookahead
 * `^ $ \b \B \A \z` anchors
@@ -164,8 +164,8 @@ tests/test_pcre2_differential.py
 sh run-tests.sh
 ```
 
-The suites contain 245 public API tests, 652 macro tests, and 4855 generated
-assertions: 5752 in total. An additional 640 generated cases are checked directly
+The suites contain 252 public API tests, 660 macro tests, and 4855 generated
+assertions: 5767 in total. An additional 648 generated cases are checked directly
 against PCRE2:
 
 ```sh
